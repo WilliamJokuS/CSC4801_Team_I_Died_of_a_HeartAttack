@@ -1531,11 +1531,14 @@ describe('Repository & Submission Checks', () => {
     expect(ignoreText).toMatch(/node_modules/);
   });
 
-  it('(FP-SUB-1, PEER_REVIEW): .github/ISSUE_TEMPLATE/audit_bug_report.yml and at least one GitHub Actions workflow exist', () => {
-    const issueTemplatePath = join(REPO_ROOT, '.github/ISSUE_TEMPLATE/audit_bug_report.yml');
+  it('(FP-SUB-1, PEER_REVIEW): all four audit issue forms and at least one GitHub Actions workflow exist', () => {
+    const issueTemplatesDir = join(REPO_ROOT, '.github/ISSUE_TEMPLATE');
     const workflowsDir = join(REPO_ROOT, '.github/workflows');
 
-    expect(existsSync(issueTemplatePath), '.github/ISSUE_TEMPLATE/audit_bug_report.yml is missing (PEER_REVIEW.md §2)').toBe(true);
+    for (const type of ['environment', 'functional', 'performance', 'security']) {
+      const filename = `bug_report_${type}.yml`;
+      expect(existsSync(join(issueTemplatesDir, filename)), `Audit issue form ${filename} is missing`).toBe(true);
+    }
     expect(existsSync(workflowsDir), '.github/workflows/ is missing (FP-SUB-1 required CI checks)').toBe(true);
 
     const workflowFiles = readdirSync(workflowsDir).filter((f) => /\.ya?ml$/i.test(f));
