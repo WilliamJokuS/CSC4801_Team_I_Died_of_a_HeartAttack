@@ -16,6 +16,8 @@ import CandidateBookInterviewPage from '../../../frontend/src/pages/CandidateBoo
 import CandidateJobsView from '../../../frontend/src/pages/CandidateJobsView';
 import CandidateOverviewPage from '../../../frontend/src/pages/CandidateOverviewPage';
 import CandidateProfilePage from '../../../frontend/src/pages/CandidateProfilePage';
+import CandidateSavedJobsPage from '../../../frontend/src/pages/CandidateSavedJobsPage';
+import { saveSavedJobIds } from '../../../frontend/src/lib/savedJobs';
 import EmployerApplicantsPage from '../../../frontend/src/pages/EmployerApplicantsPage';
 import EmployerAvailabilityPage from '../../../frontend/src/pages/EmployerAvailabilityPage';
 import EmployerDashboardPage from '../../../frontend/src/pages/EmployerDashboardPage';
@@ -218,6 +220,72 @@ describe('Candidate pages (FP-CAN-1, FP-CAN-2, FP-CAN-3, FP-SCHED-2)', () => {
     // Save job toggles button label and persists in localStorage
     fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
     expect(await screen.findByRole('button', { name: /Saved/i })).toBeTruthy();
+  });
+
+  it('FP-CAN-2: CandidateSavedJobsPage shows filtered zero-match state instead of "No saved jobs yet", restores on clear, and keeps empty state when unsaved', async () => {
+    const jobs = [
+      {
+        id: 'job-saved',
+        employer_id: 'emp-1',
+        company_name: 'Acme Corp',
+        company_description: 'Cloud platform',
+        title: 'Backend Engineer',
+        description: 'Build APIs in Python and SQL',
+        required_skills: ['python', 'sql'],
+        tags: ['Remote', 'Full-time'],
+        created_at: '2026-01-01T00:00:00Z',
+        match_score: 100,
+        has_applied: false,
+      },
+    ];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/jobs')) return jsonRes(jobs);
+        if (url.endsWith('/api/candidates/me/profile')) {
+          return jsonRes({ user_id: 'cand-1', display_name: 'Alice Tan', skills: ['python', 'sql'], resume_text: '' });
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+      }),
+    );
+
+    const renderSavedJobs = () =>
+      render(
+        <ToastProvider>
+          <AuthContext.Provider value={authValue(candUser)}>
+            <MemoryRouter initialEntries={['/candidate/saved']}>
+              <CandidateSavedJobsPage />
+            </MemoryRouter>
+          </AuthContext.Provider>
+        </ToastProvider>,
+      );
+
+    saveSavedJobIds(candUser.id, ['job-saved']);
+    renderSavedJobs();
+
+    // Saved job is listed before searching
+    expect((await screen.findAllByText('Backend Engineer')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /Saved/i })).toBeTruthy();
+
+    // Entering a query with zero matches shows 0 results and explains no saved jobs match (not "No saved jobs yet")
+    const searchInput = screen.getByLabelText('Search jobs');
+    fireEvent.change(searchInput, { target: { value: 'nonexistent-query-xyz' } });
+    expect(screen.getByText('0 results')).toBeTruthy();
+    expect(screen.queryByText('No saved jobs yet')).toBeNull();
+    expect(screen.getByText(/no (saved )?(jobs|roles) match|no matching/i)).toBeTruthy();
+
+    // Clearing the query restores the job, still marked Saved
+    fireEvent.change(searchInput, { target: { value: '' } });
+    expect(screen.getAllByText('Backend Engineer').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /Saved/i })).toBeTruthy();
+
+    // Starting with an empty saved list still displays "No saved jobs yet"
+    cleanup();
+    saveSavedJobIds(candUser.id, []);
+    renderSavedJobs();
+    expect(await screen.findByText('No saved jobs yet')).toBeTruthy();
   });
 
   it('FP-CAN-3 & FP-SCHED-2: CandidateApplicationsPage shows Book interview only for unbooked Interviewing apps and keeps booking info after Accepted/Rejected', async () => {
