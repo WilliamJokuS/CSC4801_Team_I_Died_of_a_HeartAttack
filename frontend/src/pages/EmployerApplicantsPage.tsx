@@ -105,6 +105,23 @@ function EmployerApplicantsPage() {
     return counts
   }, [applicants])
 
+  // Fetch the booked slot's time for one row. On failure the row keeps showing "Booked (slot …)".
+  async function refreshInterviewSlot(forJobId: string, applicationId: string) {
+    try {
+      const fresh = (await applicationsApi.listApplicants(forJobId)).find((item) => item.id === applicationId)
+      if (!fresh) return
+      setApplicants((currentList) =>
+        currentList.map((item) =>
+          item.id === applicationId
+            ? { ...item, interview_slot_id: fresh.interview_slot_id, interview_slot: fresh.interview_slot ?? null }
+            : item,
+        ),
+      )
+    } catch {
+      // Status change already succeeded; the slot ID fallback is still shown.
+    }
+  }
+
   async function applyStatusChange(applicationId: string, status: ApplicationStatus) {
     if (pendingUpdates.current.has(applicationId)) return
     pendingUpdates.current.add(applicationId)
@@ -123,9 +140,26 @@ function EmployerApplicantsPage() {
       } else {
         const updated = await applicationsApi.setStatus(applicationId, status)
         savedStatus = updated.status
+        // The candidate may have booked after this page loaded, so take the booking from the response
+        // rather than trusting the cached row. Keep the cached slot details only if they are for that slot.
+        const slotId = updated.interview_slot_id ?? null
+        const cachedRow = applicants.find((item) => item.id === applicationId)
+        const hasSlotDetails = slotId !== null && cachedRow?.interview_slot?.id === slotId
         setApplicants((currentList) =>
-          currentList.map((item) => (item.id === applicationId ? { ...item, status: savedStatus } : item)),
+          currentList.map((item) =>
+            item.id === applicationId
+              ? {
+                  ...item,
+                  status: savedStatus,
+                  interview_slot_id: slotId,
+                  interview_slot: item.interview_slot?.id === slotId ? item.interview_slot : null,
+                }
+              : item,
+          ),
         )
+        if (slotId && !hasSlotDetails && jobId) {
+          void refreshInterviewSlot(jobId, applicationId)
+        }
       }
       if (savedStatus === 'Accepted') {
         pushToast('Applicant accepted', 'success')
@@ -238,7 +272,7 @@ function EmployerApplicantsPage() {
             const candidateSkills = applicant.candidate?.skills ?? []
             const required = job.required_skills ?? []
             const missing = missingRequiredSkills(required, candidateSkills)
-            const interviewBooked = Boolean(applicant.interview_slot)
+            const interviewBooked = Boolean(applicant.interview_slot || applicant.interview_slot_id)
 
             return (
               <li key={applicant.id} className="card-panel p-4 transition hover:shadow-card-hover">
