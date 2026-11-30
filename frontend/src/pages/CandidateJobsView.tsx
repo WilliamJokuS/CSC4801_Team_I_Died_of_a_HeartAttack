@@ -116,6 +116,13 @@ function CandidateJobsView({ savedOnly = false }: { savedOnly?: boolean }) {
     })
   }, [jobs, search, roleType, quickFilter, savedOnly, savedIds, isSaved])
 
+  const savedJobCount = useMemo(
+    () => (savedOnly ? jobs.filter((job) => isSaved(job.id)).length : 0),
+    [jobs, savedOnly, isSaved],
+  )
+  // On the saved page, an empty list means either nothing is saved, or the search/filters hide every saved job.
+  const noSavedJobs = savedOnly && savedJobCount === 0
+
   const displayJobs = useMemo(() => {
     if (sortMode === 'Newest') {
       return [...filteredJobs].sort(
@@ -292,10 +299,16 @@ function CandidateJobsView({ savedOnly = false }: { savedOnly?: boolean }) {
             {!loadError && displayJobs.length === 0 ? (
               <div className="card-panel py-12 text-center text-muted">
                 <b className="mb-2 block text-ink">
-                  {savedOnly ? 'No saved jobs yet' : jobs.length === 0 ? 'No jobs posted yet' : 'No matching roles yet'}
+                  {noSavedJobs
+                    ? 'No saved jobs yet'
+                    : savedOnly
+                      ? 'No saved jobs match your filters'
+                      : jobs.length === 0
+                        ? 'No jobs posted yet'
+                        : 'No matching roles yet'}
                 </b>
                 <span className="text-sm">
-                  {savedOnly ? (
+                  {noSavedJobs ? (
                     <>
                       Bookmark roles from{' '}
                       <Link to="/candidate/jobs" className="font-bold text-brand">
@@ -307,7 +320,7 @@ function CandidateJobsView({ savedOnly = false }: { savedOnly?: boolean }) {
                     'Try changing your filters or search query.'
                   )}
                 </span>
-                {!savedOnly && jobs.length > 0 && (
+                {(savedOnly ? !noSavedJobs : jobs.length > 0) && (
                   <button type="button" onClick={clearFilters} className="btn-secondary mt-4">
                     Clear filters
                   </button>
