@@ -37,6 +37,12 @@ function groupSlotsByDay(slots: EmployerSlot[]): Map<string, EmployerSlot[]> {
   return groups
 }
 
+function unbookedSlotStatus(slot: EmployerSlot, nowMs: number): string {
+  if (new Date(slot.start_time).getTime() > nowMs) return 'Available'
+  if (new Date(slot.end_time).getTime() > nowMs) return 'Started — no longer bookable'
+  return 'Expired'
+}
+
 function EmployerAvailabilityPage() {
   const { user } = useAuth()
   const previewMode = isPreviewUser(user?.id)
@@ -92,10 +98,11 @@ function EmployerAvailabilityPage() {
     const up: EmployerSlot[] = []
     const old: EmployerSlot[] = []
     for (const slot of slots) {
-      if (new Date(slot.end_time).getTime() < nowMs) {
-        old.push(slot)
-      } else {
+      // Same boundary as the candidate API: a slot is bookable only while its start is in the future.
+      if (new Date(slot.start_time).getTime() > nowMs) {
         up.push(slot)
+      } else {
+        old.push(slot)
       }
     }
     return { upcoming: up, past: old }
@@ -199,7 +206,7 @@ function EmployerAvailabilityPage() {
                         ? `Booked by ${slot.booking.candidate_display_name} (${slot.booking.job_title})`
                         : slot.is_booked
                           ? 'Booked'
-                          : 'Available'}
+                          : unbookedSlotStatus(slot, nowMs)}
                     </p>
                   </div>
                   <button
