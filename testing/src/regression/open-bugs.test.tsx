@@ -1257,6 +1257,183 @@ describe('Backend Regression Suite', () => {
     expect(tagsSchema.safeParse(['  ' + 'a'.repeat(30) + '  ']).success).toBe(true);
   });
 
+  it('(FP-CAN-1, Contract): PUT /api/candidates/me/profile rejects skills whose lowercased length exceeds 50 chars (U+0130) or round-trips cleanly on subsequent PUT', async () => {
+    const db = new FakePrisma();
+    const api = startServer(db);
+    const candId = db.addUser({ role: 'Candidate', email: 'u0130@cand.test' });
+    const token = tokenFor(candId, 'Candidate');
+    const expandingSkill = 'a'.repeat(49) + '\u0130'; // 50 chars -> .toLowerCase() expands to 51
+
+    const before = db.snapshot();
+    const firstPut = await api.request('PUT', '/candidates/me/profile', {
+      token,
+      body: { display_name: 'Alice', skills: [expandingSkill], resume_text: 'v1' },
+    });
+
+    if (firstPut.status === 400) {
+      expect(firstPut.body?.error?.code).toBe('VALIDATION_ERROR');
+      expect(firstPut.body?.error?.message).toMatch(/skills/i);
+      expect(db.snapshot()).toBe(before);
+    } else {
+      expect(firstPut.status).toBe(200);
+      const fetched = await api.request('GET', '/candidates/me/profile', { token });
+      expect(fetched.status).toBe(200);
+      expect(fetched.body.skills.length).toBeGreaterThan(0);
+
+      const secondPut = await api.request('PUT', '/candidates/me/profile', {
+        token,
+        body: {
+          display_name: fetched.body.display_name,
+          skills: fetched.body.skills,
+          resume_text: 'v2',
+        },
+      });
+      expect(
+        secondPut.status,
+        `Resubmitting GET skills failed with ${secondPut.status} (${secondPut.body?.error?.message})`,
+      ).toBe(200);
+      for (const skill of fetched.body.skills as string[]) {
+        expect(skill.length).toBeLessThanOrEqual(50);
+      }
+    }
+
+    // Control: 49-char input whose lowercased form is exactly 50 chars round-trips cleanly.
+    const boundarySkill = 'a'.repeat(48) + '\u0130';
+    const boundaryPut = await api.request('PUT', '/candidates/me/profile', {
+      token,
+      body: { display_name: 'Alice', skills: [boundarySkill], resume_text: 'v3' },
+    });
+    expect(boundaryPut.status).toBe(200);
+    expect(boundaryPut.body.skills).toEqual(['a'.repeat(48) + 'i\u0307']);
+    const boundaryRePut = await api.request('PUT', '/candidates/me/profile', {
+      token,
+      body: { display_name: 'Alice', skills: boundaryPut.body.skills, resume_text: 'v4' },
+    });
+    expect(boundaryRePut.status).toBe(200);
+  });
+
+  it('(FP-EMP-2, Contract): POST /api/jobs and PUT /api/jobs/{id} reject required_skills whose lowercased length exceeds 50 chars (U+0130) or round-trip cleanly', async () => {
+    const db = new FakePrisma();
+    const api = startServer(db);
+    const empId = db.addUser({ role: 'Employer', email: 'u0130@emp.test', companyName: 'Acme' });
+    const token = tokenFor(empId, 'Employer');
+    const expandingSkill = 'a'.repeat(49) + '\u0130'; // 50 chars -> .toLowerCase() expands to 51
+
+    // 1) POST /api/jobs -> GET /api/jobs/{id} -> PUT /api/jobs/{id}
+    const beforeCreate = db.snapshot();
+    const created = await api.request('POST', '/jobs', {
+      token,
+      body: {
+        title: 'Backend Engineer',
+        description: 'Build APIs',
+        required_skills: [expandingSkill],
+      },
+    });
+
+    if (created.status === 400) {
+      expect(created.body?.error?.code).toBe('VALIDATION_ERROR');
+      expect(created.body?.error?.message).toMatch(/required_skills/i);
+      expect(db.snapshot()).toBe(beforeCreate);
+    } else {
+      expect(created.status).toBe(201);
+      const jobId = created.body.id as string;
+
+      const fetched = await api.request('GET', `/jobs/${jobId}`, { token });
+      expect(fetched.status).toBe(200);
+      expect(fetched.body.required_skills.length).toBeGreaterThan(0);
+
+      const updated = await api.request('PUT', `/jobs/${jobId}`, {
+        token,
+        body: {
+          title: 'Backend Engineer II',
+          description: fetched.body.description,
+          required_skills: fetched.body.required_skills,
+          tags: fetched.body.tags,
+        },
+      });
+      expect(
+        updated.status,
+        `Resubmitting GET required_skills failed with ${updated.status} (${updated.body?.error?.message})`,
+      ).toBe(200);
+      for (const skill of fetched.body.required_skills as string[]) {
+        expect(skill.length).toBeLessThanOrEqual(50);
+      }
+    }
+
+    // 2) Direct PUT /api/jobs/{id} on an existing job (ensures PUT is covered even when POST rejects with 400)
+    const existingJob = await api.request('POST', '/jobs', {
+      token,
+      body: {
+        title: 'Existing Job',
+        description: 'Original description',
+        required_skills: ['python'],
+      },
+    });
+    expect(existingJob.status).toBe(201);
+    const existingJobId = existingJob.body.id as string;
+
+    const beforeDirectPut = db.snapshot();
+    const directPut = await api.request('PUT', `/jobs/${existingJobId}`, {
+      token,
+      body: {
+        title: 'Existing Job',
+        description: 'Original description',
+        required_skills: [expandingSkill],
+        tags: [],
+      },
+    });
+    if (directPut.status === 400) {
+      expect(directPut.body?.error?.code).toBe('VALIDATION_ERROR');
+      expect(directPut.body?.error?.message).toMatch(/required_skills/i);
+      expect(db.snapshot()).toBe(beforeDirectPut);
+    } else {
+      expect(directPut.status).toBe(200);
+      const fetchedDirect = await api.request('GET', `/jobs/${existingJobId}`, { token });
+      expect(fetchedDirect.status).toBe(200);
+      expect(fetchedDirect.body.required_skills.length).toBeGreaterThan(0);
+
+      const rePut = await api.request('PUT', `/jobs/${existingJobId}`, {
+        token,
+        body: {
+          title: 'Existing Job Updated',
+          description: fetchedDirect.body.description,
+          required_skills: fetchedDirect.body.required_skills,
+          tags: fetchedDirect.body.tags,
+        },
+      });
+      expect(
+        rePut.status,
+        `Resubmitting GET required_skills after PUT failed with ${rePut.status} (${rePut.body?.error?.message})`,
+      ).toBe(200);
+      for (const skill of fetchedDirect.body.required_skills as string[]) {
+        expect(skill.length).toBeLessThanOrEqual(50);
+      }
+    }
+
+    // Control: 49-char input whose lowercased form is exactly 50 chars round-trips cleanly.
+    const boundarySkill = 'a'.repeat(48) + '\u0130';
+    const boundaryCreated = await api.request('POST', '/jobs', {
+      token,
+      body: {
+        title: 'Boundary Job',
+        description: 'Desc',
+        required_skills: [boundarySkill],
+      },
+    });
+    expect(boundaryCreated.status).toBe(201);
+    expect(boundaryCreated.body.required_skills).toEqual(['a'.repeat(48) + 'i\u0307']);
+    const boundaryUpdated = await api.request('PUT', `/jobs/${boundaryCreated.body.id}`, {
+      token,
+      body: {
+        title: 'Boundary Job Updated',
+        description: 'Desc',
+        required_skills: boundaryCreated.body.required_skills,
+        tags: boundaryCreated.body.tags,
+      },
+    });
+    expect(boundaryUpdated.status).toBe(200);
+  });
+
   it('(FP-AUTH-1, FP-AUTH-2): POST /api/auth/login rejects bcryptjs NUL-byte repeated passwords and >72-byte suffix passwords', async () => {
     const db = new FakePrisma();
     const api = startServer(db);

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { notFound } from '../lib/errors.js';
-import { skillsFromJson, skillsSchema } from '../lib/skills.js';
+import { hasOversizedSubmittedSkill, skillsFromJson, skillsSchema, skillsSchemaForUpdate } from '../lib/skills.js';
 import { persistedText } from '../lib/validation.js';
 
 export interface ProfileDeps {
@@ -57,9 +57,29 @@ export async function updateCandidateProfile(
   userId: string,
   input: unknown,
 ): Promise<CandidateProfile> {
-  const data = candidateProfileSchema.parse(input);
+  const parsed = candidateProfileSchema.safeParse(input);
+  if (parsed.success) return saveCandidateProfile(deps.prisma, userId, parsed.data);
+  if (!hasOversizedSubmittedSkill(parsed.error, 'skills')) throw parsed.error;
+
+  const current = await deps.prisma.candidateProfile.findUnique({ where: { userId }, select: { skills: true } });
+  candidateProfileSchema.extend({ skills: skillsSchemaForUpdate(current?.skills) }).parse(input);
+
+  return deps.prisma.$transaction(async (tx) => {
+    // Lock the user row shared by profile writes while validating against saved skills.
+    await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+    const profile = await tx.candidateProfile.findUnique({ where: { userId }, select: { skills: true } });
+    const data = candidateProfileSchema.extend({ skills: skillsSchemaForUpdate(profile?.skills) }).parse(input);
+    return saveCandidateProfile(tx, userId, data);
+  });
+}
+
+async function saveCandidateProfile(
+  prisma: Pick<PrismaClient, 'user'>,
+  userId: string,
+  data: z.infer<typeof candidateProfileSchema>,
+): Promise<CandidateProfile> {
   // display_name lives on users, skills/resume on candidate_profiles: update both together.
-  const user = await deps.prisma.user.update({
+  const user = await prisma.user.update({
     where: { id: userId },
     data: {
       displayName: data.display_name,
