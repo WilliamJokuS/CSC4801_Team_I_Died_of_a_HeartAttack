@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { conflict, forbidden, notFound } from '../lib/errors.js';
-import { skillsFromJson, skillsSchema, tagsSchema } from '../lib/skills.js';
+import { hasOversizedSubmittedSkill, skillsFromJson, skillsSchema, skillsSchemaForUpdate, tagsSchema } from '../lib/skills.js';
 import { persistedText } from '../lib/validation.js';
 
 export interface JobDeps {
@@ -111,9 +111,27 @@ export async function getJob(deps: JobDeps, jobId: string): Promise<Job> {
 }
 
 export async function updateJob(deps: JobDeps, employerId: string, jobId: string, input: unknown): Promise<Job> {
-  await loadOwnedJob(deps, employerId, jobId);
-  const data = jobInputSchema.parse(input);
+  const current = await loadOwnedJob(deps, employerId, jobId);
+  const parsed = jobInputSchema.safeParse(input);
+  if (!parsed.success) {
+    if (!hasOversizedSubmittedSkill(parsed.error, 'required_skills')) throw parsed.error;
+    jobInputSchema.extend({ required_skills: skillsSchemaForUpdate(current.requiredSkills) }).parse(input);
+  }
+
   return deps.prisma.$transaction(async (tx) => {
+    let data;
+    if (parsed.success) {
+      data = parsed.data;
+    } else {
+      const [job] = await tx.$queryRaw<{ requiredSkills: unknown }[]>`
+        SELECT required_skills AS "requiredSkills"
+        FROM jobs
+        WHERE id = ${jobId}::uuid AND employer_id = ${employerId}::uuid AND is_active
+        FOR UPDATE`;
+      if (!job) throw notFound('Job not found');
+      data = jobInputSchema.extend({ required_skills: skillsSchemaForUpdate(job.requiredSkills) }).parse(input);
+    }
+
     // The active check prevents edits after deletion. Hold the update lock until the
     // response row has been read so a concurrent edit can't replace its values.
     const { count } = await tx.job.updateMany({

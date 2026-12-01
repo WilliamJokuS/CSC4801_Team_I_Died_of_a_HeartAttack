@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { persistedText } from './validation.js';
 
+const maxSkillLength = 50;
+const skillLengthError = 'each skill must be at most 50 characters';
+
 /**
  * FP-MATCH-1 normalization: trim, lowercase, drop empty values, dedupe (first occurrence
  * keeps its position). Applied when skills are written, so stored skills are already
@@ -15,11 +18,35 @@ export function normalizeSkills(skills: readonly string[]): string[] {
   return [...seen];
 }
 
-/** Request-body schema for a skills list; output is normalized. */
-export const skillsSchema = z
-  .array(persistedText.max(50, 'each skill must be at most 50 characters'))
-  .max(50, 'at most 50 skills')
-  .transform(normalizeSkills);
+function createSkillsSchema(savedOversizedSkills: ReadonlySet<string>) {
+  const submittedSkill = savedOversizedSkills.size
+    ? persistedText.refine(
+      (skill) => skill.length <= maxSkillLength || savedOversizedSkills.has(skill),
+      skillLengthError,
+    )
+    : persistedText.max(maxSkillLength, skillLengthError);
+  return z.array(submittedSkill)
+    .max(50, 'at most 50 skills')
+    .transform(normalizeSkills)
+    .pipe(z.array(z.string().refine(
+      (skill) => skill.length <= maxSkillLength || savedOversizedSkills.has(skill),
+      skillLengthError,
+    )));
+}
+
+/** Validate the submitted and normalized lengths because Unicode lowercasing can expand text. */
+export const skillsSchema = createSkillsSchema(new Set());
+
+/** Allow an edit to retain oversized skills already saved on that record by older versions. */
+export function skillsSchemaForUpdate(savedSkills: unknown) {
+  return createSkillsSchema(new Set(skillsFromJson(savedSkills).filter((skill) => skill.length > maxSkillLength)));
+}
+
+export function hasOversizedSubmittedSkill(error: z.ZodError, field: string): boolean {
+  return error.issues.some((issue) =>
+    issue.code === 'too_big' && issue.origin === 'string' && issue.path[0] === field,
+  );
+}
 
 /** Reads a jsonb skills column back as string[]. */
 export function skillsFromJson(value: unknown): string[] {
