@@ -8,6 +8,7 @@ import { ApiError } from '../api/client'
 import { useAuth } from '../hooks/useAuth'
 import { apiErrorMessage } from '../lib/apiErrorMessage'
 import { stringArraysEqual, withDraftEntry } from '../lib/formChange'
+import { clipSkill } from '../lib/skillLength'
 import { LIMITS } from '../lib/formLimits'
 import {
   createPreviewEmployerJob,
@@ -151,7 +152,7 @@ function EmployerJobFormPage() {
     setIsSaving(true)
 
     // Include a skill/tag that was typed but not yet added with Enter / "Add".
-    const skillsToSave = withDraftEntry(requiredSkills, skillDraft, LIMITS.skillMaxLength, LIMITS.skillsMaxCount)
+    const skillsToSave = withDraftEntry(requiredSkills, clipSkill(skillDraft), LIMITS.skillMaxLength, LIMITS.skillsMaxCount)
     const tagsToSave = withDraftEntry(tags, tagDraft, LIMITS.tagMaxLength, LIMITS.tagsMaxCount)
     setRequiredSkills(skillsToSave)
     setTags(tagsToSave)
