@@ -125,7 +125,7 @@ describe('Audit Issue #19: Refresh match score after status change on stale Appl
       // Status updates AND match score refreshes to 0% (no longer stale 100%).
       await waitFor(() => {
         expect(statusSelect.value).toBe('Interviewing');
-        expect(container.textContent).toMatch(/\b0% match/);
+        expect(container.textContent).toMatch(/(^|\D)0% match/);
         expect(container.textContent).not.toContain('100% match');
       });
     } finally {

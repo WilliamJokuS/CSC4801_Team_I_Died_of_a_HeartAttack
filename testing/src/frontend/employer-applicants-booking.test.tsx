@@ -154,7 +154,7 @@ describe('EmployerApplicantsPage booking reconciliation (Issue #6)', () => {
     expect((screen.getByLabelText('Update status') as HTMLSelectElement).value).toBe('Accepted');
   });
 
-  it('preserves the booked interview time and skips a follow-up read when the row already has the booking', async () => {
+  it('preserves the booked interview time and refreshes applicants after status change when the row already has the booking', async () => {
     let applicantFetches = 0;
 
     vi.stubGlobal(
@@ -196,7 +196,9 @@ describe('EmployerApplicantsPage booking reconciliation (Issue #6)', () => {
     await acceptApplicantViaDialog();
     await screen.findByText('Applicant accepted');
 
-    expect(applicantFetches).toBe(1);
+    await waitFor(() => {
+      expect(applicantFetches).toBe(2);
+    });
     expect(getInterviewFieldText()).toBe(expectedTime);
     expect(screen.queryByText('—')).toBeNull();
     expect((screen.getByLabelText('Update status') as HTMLSelectElement).value).toBe('Accepted');
