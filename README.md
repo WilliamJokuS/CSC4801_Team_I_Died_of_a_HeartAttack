@@ -132,7 +132,7 @@ From [`reference/REQUIREMENTS.md`](reference/REQUIREMENTS.md). All must be on `m
 - [x] `INSTALL.md`: prerequisite versions, install, env vars, DB setup, seed, run, test, Docker commands, troubleshooting
 - [x] `SPEC.md`: architecture, data model, auth design, API routes, UI screens, matching, booking transaction, security controls
 - [x] `.env.example` with placeholders only; no real secrets or personal data in the repo
-- [x] [Audit issue template](.github/ISSUE_TEMPLATE/audit_bug_report.yml)
+- [x] Audit issue forms: [environment](.github/ISSUE_TEMPLATE/bug_report_environment.yml), [functional](.github/ISSUE_TEMPLATE/bug_report_functional.yml), [performance](.github/ISSUE_TEMPLATE/bug_report_performance.yml), and [security](.github/ISSUE_TEMPLATE/bug_report_security.yml)
 - [ ] Audit labels from `reference/templates/github/` enabled on GitHub
 - [ ] Repository public before the Week 12 audit window
 
