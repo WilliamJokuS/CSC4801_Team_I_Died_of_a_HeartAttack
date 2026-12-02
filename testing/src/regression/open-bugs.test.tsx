@@ -1210,6 +1210,98 @@ describe('Frontend Regression Suite', () => {
       globalThis.fetch = origFetch;
     }
   });
+
+  it('(FP-CAN-2, FP-CAN-3): 404 NOT_FOUND on applying to a deleted job does not leave a stale inline error on the auto-selected job', async () => {
+    let jobsCalls = 0;
+    const dataAnalystJob = {
+      id: 'job-data-analyst',
+      employer_id: 'emp-1',
+      company_name: 'Acme Analytics',
+      company_description: 'Analytics company',
+      title: 'Data Analyst',
+      description: 'Analyze datasets',
+      required_skills: ['python', 'sql'],
+      tags: ['Full-time'],
+      created_at: '2026-01-01T00:00:00Z',
+      match_score: 100,
+      has_applied: true,
+    };
+    const deletedVacancyJob = {
+      id: 'job-deleted-vacancy',
+      employer_id: 'emp-1',
+      company_name: 'Acme Analytics',
+      company_description: 'Analytics company',
+      title: 'Audit Detached Vacancy',
+      description: 'Role deleted in another session',
+      required_skills: ['python'],
+      tags: ['Full-time'],
+      created_at: '2026-01-02T00:00:00Z',
+      match_score: 50,
+      has_applied: false,
+    };
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/jobs') && (!init?.method || init.method === 'GET')) {
+        jobsCalls += 1;
+        // First load includes the job; after 404 reload, the deleted job is gone.
+        const list = jobsCalls === 1 ? [dataAnalystJob, deletedVacancyJob] : [dataAnalystJob];
+        return new Response(JSON.stringify(list), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/candidates/me/profile')) {
+        return new Response(
+          JSON.stringify({ user_id: 'cand-1', display_name: 'Alice Tan', skills: ['python', 'sql'], resume_text: '' }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/api/jobs/job-deleted-vacancy/applications') && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Job not found' } }),
+          { status: 404, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }) as typeof fetch;
+
+    try {
+      const { container, findByRole, getByRole } = render(
+        <ToastProvider>
+          <AuthContext.Provider value={staticAuth(candUser)}>
+            <MemoryRouter initialEntries={['/candidate/jobs']}>
+              <CandidateJobsView />
+            </MemoryRouter>
+          </AuthContext.Provider>
+        </ToastProvider>,
+      );
+
+      // Select the soon-to-be-deleted job in the left list
+      const vacancyCard = await findByRole('button', { name: /Audit Detached Vacancy/i });
+      fireEvent.click(vacancyCard);
+
+      // Click Apply on the deleted job -> triggers 404 NOT_FOUND and silent list reload
+      const applyBtn = await findByRole('button', { name: /Apply for this role/i });
+      fireEvent.click(applyBtn);
+
+      await waitFor(() => {
+        expect(jobsCalls).toBe(2);
+        const detailPanel = container.querySelector('article');
+        expect(detailPanel).not.toBeNull();
+        expect(detailPanel?.textContent).toContain('Data Analyst');
+        const appliedBtn = getByRole('button', { name: /Already applied/i }) as HTMLButtonElement;
+        expect(appliedBtn.disabled).toBe(true);
+      });
+
+      // The auto-selected active job ("Data Analyst") must NOT display the deleted job's inline error banner.
+      const detailPanel = container.querySelector('article');
+      expect(detailPanel?.textContent).not.toContain('This item no longer exists.');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });
 
 describe('Backend Regression Suite', () => {
