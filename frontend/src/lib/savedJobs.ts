@@ -4,12 +4,22 @@ function storageKey(userId: string): string {
   return `${KEY_PREFIX}${userId}`
 }
 
-export function loadSavedJobIds(userId: string): string[] {
+export function isSavedJobsKey(key: string | null, userId: string): boolean {
+  return key === storageKey(userId)
+}
+
+/** The saved list as stored right now, or null when storage can't be read at all. */
+export function readSavedJobIds(userId: string): string[] | null {
+  let raw: string | null
   try {
-    const raw = localStorage.getItem(storageKey(userId))
-    if (!raw) {
-      return []
-    }
+    raw = localStorage.getItem(storageKey(userId))
+  } catch {
+    return null
+  }
+  if (!raw) {
+    return []
+  }
+  try {
     const parsed = JSON.parse(raw) as unknown
     if (!Array.isArray(parsed)) {
       return []
@@ -18,6 +28,10 @@ export function loadSavedJobIds(userId: string): string[] {
   } catch {
     return []
   }
+}
+
+export function loadSavedJobIds(userId: string): string[] {
+  return readSavedJobIds(userId) ?? []
 }
 
 /** Returns false when storage is unavailable or full; the caller keeps the change in memory. */
