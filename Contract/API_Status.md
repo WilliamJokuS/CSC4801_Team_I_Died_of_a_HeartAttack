@@ -20,7 +20,7 @@ Whoever finishes their side flips the status. Whoever finds a mismatch sets it t
 |---|---|---|
 | `POST /api/auth/register` | Backend done | `AuthUser` shape in [specs/001](../specs/001-authuser-shape.md) |
 | `POST /api/auth/login` | Backend done | `AuthUser` shape in [specs/001](../specs/001-authuser-shape.md) |
-| `POST /api/auth/logout` | Backend done | Stateless: `204`, client discards the token |
+| `POST /api/auth/logout` | Backend done | Revokes the current session, then returns `204`; client discards the token ([specs/007](../specs/007-session-and-recommendation-hardening.md)) |
 | `GET /api/me` | Backend done | `AuthUser` shape in [specs/001](../specs/001-authuser-shape.md) |
 
 ## Profiles

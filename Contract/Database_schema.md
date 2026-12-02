@@ -17,6 +17,15 @@ The tables below are implemented as Prisma models in `backend/prisma/schema.pris
 
 Notes: `email` uniqueness satisfies FP-AUTH-1. `password_hash` never returned by any endpoint (FP-AUTH-2).
 
+## revoked_sessions
+
+| Column | Type | Constraints |
+|---|---|---|
+| session_key | char(64) | PK; derived identifier, never the raw token |
+| expires_at | timestamptz | NOT NULL |
+
+Index: `expires_at`. Successful logout records the current session until its original expiry. Expired records are removed during subsequent logouts.
+
 ## candidate_profiles
 
 | Column | Type | Constraints |

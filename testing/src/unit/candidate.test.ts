@@ -129,6 +129,16 @@ describe('FP-CAN-2 recommendations dashboard', () => {
     });
   });
 
+  it('reads recommendation inputs in a repeatable-read transaction (improvement #21)', async () => {
+    ctx.db.addJob({ employerId: employer, title: 'Data Dev', requiredSkills: ['python'] });
+    expect((await list())[0].match_score).toBe(100);
+    expect(ctx.db.calls).toContainEqual({
+      model: '$transaction',
+      method: 'callback',
+      args: { isolationLevel: 'RepeatableRead' },
+    });
+  });
+
   it('shows the four required scoring examples through the API', async () => {
     // candidate "Python, SQL" is the profile above; vary the job instead of the candidate
     const a = ctx.db.addJob({ employerId: employer, title: 'A both', requiredSkills: ['Python', 'SQL'] });

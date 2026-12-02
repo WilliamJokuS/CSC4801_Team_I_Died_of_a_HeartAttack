@@ -1,6 +1,6 @@
 import type { RequestHandler } from 'express';
 import type { PrismaClient } from '../generated/prisma/client.js';
-import { verifyToken, type TokenClaims } from '../auth/jwt.js';
+import { verifyToken, type VerifiedTokenClaims } from '../auth/jwt.js';
 import { forbidden, unauthorized } from '../lib/errors.js';
 import type { Role } from '../generated/prisma/enums.js';
 
@@ -8,7 +8,7 @@ declare global {
   namespace Express {
     interface Request {
       /** Set by requireAuth. */
-      auth?: TokenClaims;
+      auth?: VerifiedTokenClaims;
     }
   }
 }
@@ -23,11 +23,11 @@ export function requireAuth(jwtSecret: string, prisma: PrismaClient): RequestHan
       next(unauthorized());
       return;
     }
-    const user = await prisma.user.findUnique({
-      where: { id: claims.sub },
-      select: { role: true },
-    });
-    if (!user || user.role !== claims.role) throw unauthorized();
+    const [user, revoked] = await Promise.all([
+      prisma.user.findUnique({ where: { id: claims.sub }, select: { role: true } }),
+      prisma.revokedSession.findUnique({ where: { sessionKey: claims.sessionKey } }),
+    ]);
+    if (!user || user.role !== claims.role || revoked) throw unauthorized();
     req.auth = claims;
     next();
   };

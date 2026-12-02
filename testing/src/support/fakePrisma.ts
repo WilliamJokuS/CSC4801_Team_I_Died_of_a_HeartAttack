@@ -69,6 +69,7 @@ interface Tables {
   jobs: JobRow[];
   applications: ApplicationRow[];
   slots: SlotRow[];
+  revokedSessions: { sessionKey: string; expiresAt: Date }[];
 }
 
 export interface RecordedQuery {
@@ -123,7 +124,7 @@ function sortRows<T extends Obj>(rows: T[], orderBy: Obj | Obj[] | undefined): T
 }
 
 export class FakePrisma {
-  private t: Tables = { users: [], candidateProfiles: [], companyProfiles: [], jobs: [], applications: [], slots: [] };
+  private t: Tables = { users: [], candidateProfiles: [], companyProfiles: [], jobs: [], applications: [], slots: [], revokedSessions: [] };
   private lock: Promise<unknown> = Promise.resolve();
   readonly rawQueries: RecordedQuery[] = [];
   /** Every `where` object handed to a model call, for "stays a bound value" assertions. */
@@ -229,8 +230,29 @@ export class FakePrisma {
     this.calls.push({ model, method, args: args ?? {} });
   }
 
+  revokedSession = {
+    findUnique: async ({ where }: { where: { sessionKey: string } }) =>
+      this.t.revokedSessions.find((row) => row.sessionKey === where.sessionKey) ?? null,
+    deleteMany: async ({ where }: { where: { expiresAt: { lte: Date } } }) => {
+      const before = this.t.revokedSessions.length;
+      this.t.revokedSessions = this.t.revokedSessions.filter((row) => row.expiresAt > where.expiresAt.lte);
+      return { count: before - this.t.revokedSessions.length };
+    },
+    createMany: async ({ data }: { data: { sessionKey: string; expiresAt: Date }[]; skipDuplicates: boolean }) => {
+      let count = 0;
+      for (const row of data) {
+        if (!this.t.revokedSessions.some((existing) => existing.sessionKey === row.sessionKey)) {
+          this.t.revokedSessions.push(row);
+          count++;
+        }
+      }
+      return { count };
+    },
+  };
+
   // ------------------------------------------------------------------ transactions / raw SQL
-  $transaction = async <T>(fn: (tx: FakePrisma) => Promise<T>): Promise<T> => {
+  $transaction = async <T>(fn: (tx: FakePrisma) => Promise<T>, options?: { isolationLevel?: string }): Promise<T> => {
+    this.record('$transaction', 'callback', options);
     const run = this.lock.then(async () => {
       const before = structuredClone(this.t);
       try {

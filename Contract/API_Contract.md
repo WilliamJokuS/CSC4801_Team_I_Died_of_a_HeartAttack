@@ -141,7 +141,7 @@ Persisted text fields reject NUL characters (`\u0000`) and unpaired UTF-16 surro
 | POST | `/api/auth/logout` | — | `204` | authenticated; `401` |
 | GET | `/api/me` | — | `200 AuthUser` | authenticated; `401` (missing, invalid, or expired token) |
 
-Logout is stateless: the server does not revoke the JWT, and the client discards the token. Registration creates the matching candidate or company profile; an employer's `company_name` starts as their `display_name`.
+Successful logout revokes the current bearer session until its original expiry; later authenticated requests with that session receive `401`. The client discards its token. Registration creates the matching candidate or company profile; an employer's `company_name` starts as their `display_name`.
 
 ## Profiles
 
@@ -178,7 +178,7 @@ Deletion is a soft delete (`is_active = false`); a deleted job is `404` on every
 | GET | `/api/jobs/{id}/applicants` | — | `200 ScoredApplication[]`, sorted desc by score, tie-break by case-insensitive candidate display_name then candidate id | Employer, job owner only; `401`, `403`, `404` |
 | PUT | `/api/applications/{id}/status` | `{ status }` | `200 Application` | Employer, owner of the job only; `400`, `401`, `403`, `404` |
 
-The match score (FP-MATCH-1) must be one shared implementation called by both `GET /api/jobs` and `GET /api/jobs/{id}/applicants` (`backend/src/matching/index.ts`). A status change leaves an existing booking in place (FP-SCHED-2).
+Recommendation inputs (candidate skills, current jobs and application flags) are read in one repeatable-read transaction. The match score (FP-MATCH-1) must be one shared implementation called by both `GET /api/jobs` and `GET /api/jobs/{id}/applicants` (`backend/src/matching/index.ts`). A status change leaves an existing booking in place (FP-SCHED-2).
 
 ## Scheduling & Booking
 

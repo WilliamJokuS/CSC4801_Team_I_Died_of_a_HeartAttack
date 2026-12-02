@@ -81,11 +81,16 @@ function toScoredApplication(row: ScoredRow): ScoredApplication {
 
 /** GET /api/jobs (FP-CAN-2): every current job, scored for this candidate and sorted. */
 export async function listScoredJobs(deps: ApplicationDeps, candidateId: string): Promise<ScoredJob[]> {
-  const [profile, jobs, applied] = await Promise.all([
-    deps.prisma.candidateProfile.findUnique({ where: { userId: candidateId }, select: { skills: true } }),
-    deps.prisma.job.findMany({ where: { isActive: true }, include: jobInclude }),
-    deps.prisma.application.findMany({ where: { candidateId }, select: { jobId: true } }),
-  ]);
+  // Keep profile skills, job requirements and application flags on the same
+  // committed database snapshot, even while other requests update those records.
+  const [profile, jobs, applied] = await deps.prisma.$transaction(
+    async (tx) => Promise.all([
+      tx.candidateProfile.findUnique({ where: { userId: candidateId }, select: { skills: true } }),
+      tx.job.findMany({ where: { isActive: true }, include: jobInclude }),
+      tx.application.findMany({ where: { candidateId }, select: { jobId: true } }),
+    ]),
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
   const skills = skillsFromJson(profile?.skills);
   const appliedJobIds = new Set(applied.map((a) => a.jobId));
   return jobs

@@ -155,7 +155,7 @@ From [`reference/REQUIREMENTS.md`](reference/REQUIREMENTS.md). All must be on `m
 
 - Candidate saved jobs are stored in the browser and stay on that browser.
 - Resumes support raw text.
-- Sessions use a fixed token lifetime. Logging out clears the browser session. An already-issued token remains valid until expiration as long as the account and role still match.
+- Sessions use a fixed token lifetime. Successful server logout revokes the current session until expiry, and the browser clears its local session. Other independently issued sessions remain active.
 - The current Docker setup starts PostgreSQL in a separate container.
 
 ## License

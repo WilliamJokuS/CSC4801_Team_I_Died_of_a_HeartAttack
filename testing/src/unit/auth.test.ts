@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MISSING_ID, TEST_JWT_SECRET, tokenFor, useApp } from '../support/server.js';
+import { MISSING_ID, TEST_JWT_SECRET, startServer, tokenFor, useApp } from '../support/server.js';
 import { signToken } from '../../../backend/src/auth/jwt.js';
 
 const valid = {
@@ -201,6 +201,18 @@ describe('FP-AUTH-1 login and logout', () => {
     const login = await ctx.api.request('POST', '/auth/login', { body: { email: valid.email, password: valid.password } });
     const res = await ctx.api.request('POST', '/auth/logout', { token: login.body.token });
     expect(res.status).toBe(204);
+  });
+
+  it('ends only the current session and persists logout across app instances (improvement #16)', async () => {
+    const first = await ctx.api.request('POST', '/auth/register', { body: valid });
+    const second = await ctx.api.request('POST', '/auth/login', { body: { email: valid.email, password: valid.password } });
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(200);
+    expect(first.body.token).not.toBe(second.body.token);
+    expect((await ctx.api.request('POST', '/auth/logout', { token: first.body.token })).status).toBe(204);
+    const freshApi = startServer(ctx.db);
+    expect((await freshApi.request('GET', '/me', { token: first.body.token })).status).toBe(401);
+    expect((await freshApi.request('GET', '/me', { token: second.body.token })).status).toBe(200);
   });
 
   it('logout without a token is 401', async () => {

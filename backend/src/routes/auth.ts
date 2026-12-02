@@ -1,6 +1,6 @@
 import { Router, type RequestHandler } from 'express';
 import { limitAuthRequests, type AuthLimits } from '../auth/limits.js';
-import { getMe, login, register, type AuthDeps } from '../auth/service.js';
+import { getMe, login, register, revokeSession, type AuthDeps } from '../auth/service.js';
 import { requireAuth } from '../middleware/auth.js';
 
 export function authRouter(deps: AuthDeps, limits?: AuthLimits): Router {
@@ -16,10 +16,8 @@ export function authRouter(deps: AuthDeps, limits?: AuthLimits): Router {
     res.json(await login(deps, req.body));
   }));
 
-  // JWTs are stateless (no refresh/session table in the contract), so logout is the
-  // client discarding its token. The endpoint still requires a valid token so the
-  // frontend gets a 401 for an already-expired session.
-  router.post('/auth/logout', authenticated, (_req, res) => {
+  router.post('/auth/logout', authenticated, async (req, res) => {
+    await revokeSession(deps, req.auth!);
     res.status(204).end();
   });
 

@@ -105,3 +105,12 @@ model AvailabilitySlot {
   @@index([employerId, startTime])
   @@map("availability_slots")
 }
+
+// Store only a derived identifier, never a bearer token or signing secret.
+model RevokedSession {
+  sessionKey String   @id @map("session_key") @db.Char(64)
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz
+
+  @@index([expiresAt])
+  @@map("revoked_sessions")
+}

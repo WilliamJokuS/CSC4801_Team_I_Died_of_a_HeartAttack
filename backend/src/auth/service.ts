@@ -4,7 +4,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { conflict, unauthorized } from '../lib/errors.js';
 import { persistedText } from '../lib/validation.js';
 import { DUMMY_HASH, hashPassword, isBcryptCompatiblePassword, verifyPassword } from './password.js';
-import { signToken } from './jwt.js';
+import { signToken, type VerifiedTokenClaims } from './jwt.js';
 
 /** The `AuthUser` shape returned by the auth endpoints and GET /api/me. Never includes password_hash. */
 export interface AuthUser {
@@ -122,4 +122,13 @@ export async function getMe(deps: AuthDeps, userId: string): Promise<AuthUser> {
   const user = await deps.prisma.user.findUnique({ where: { id: userId }, select: userSelect });
   if (!user) throw unauthorized();
   return toAuthUser(user);
+}
+
+/** Revoke only this authenticated session, retaining its key until its expiry. */
+export async function revokeSession(deps: AuthDeps, claims: VerifiedTokenClaims): Promise<void> {
+  await deps.prisma.revokedSession.deleteMany({ where: { expiresAt: { lte: new Date() } } });
+  await deps.prisma.revokedSession.createMany({
+    data: [{ sessionKey: claims.sessionKey, expiresAt: claims.expiresAt }],
+    skipDuplicates: true,
+  });
 }

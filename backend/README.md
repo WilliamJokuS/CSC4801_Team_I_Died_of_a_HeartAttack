@@ -41,8 +41,8 @@ For a local PostgreSQL installation, install the `postgresql-contrib` package if
 
 - Passwords: bcrypt, cost 12, random salt per hash. Passwords over 72 bytes are rejected rather than silently truncated.
 - Emails are trimmed and lowercased before storage/lookup; uniqueness is enforced by the `users.email` UNIQUE constraint (`409 EMAIL_TAKEN`).
-- Tokens: HS256 JWT with the user ID in `sub` and the account role in `role`. `JWT_EXPIRES_IN` defaults to `24h` and must yield a lifetime of at least one second. The server validates it at startup. No refresh tokens.
-- Logout is stateless: `POST /api/auth/logout` returns `204` and the client discards the token.
+- Tokens: HS256 JWT with the user ID in `sub`, account role in `role`, and a unique session ID in `jti`. `JWT_EXPIRES_IN` defaults to `24h` and must yield a lifetime of at least one second. The server validates it at startup. No refresh tokens.
+- `POST /api/auth/logout` persists revocation of the current session until its token expires, then returns `204`; revoked sessions cannot authenticate. The client discards the token.
 - Login returns the same `401 INVALID_CREDENTIALS` for an unknown email and a wrong password, and runs a bcrypt compare in both cases, so neither the response nor its timing reveals which emails are registered.
 - The running server allows 20 login or registration requests per minute per client address and four in-flight auth requests per server process. Excess requests return `429 AUTH_RATE_LIMITED` or `503 AUTH_BUSY` with `Retry-After`. If a reverse proxy forwards client addresses, set `AUTH_TRUSTED_PROXIES` to a comma-separated list of trusted proxy addresses or CIDRs.
 - Registration creates the matching `candidate_profiles` / `company_profiles` row in the same insert. An employer's `company_name` starts as their `display_name`.
