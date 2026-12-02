@@ -47,7 +47,9 @@ function CandidateJobsView({ savedOnly = false }: { savedOnly?: boolean }) {
     setSelectedId(requestedJobId)
   }, [requestedJobId])
   const [isApplying, setIsApplying] = useState(false)
-  const [applyError, setApplyError] = useState<string | null>(null)
+  // Scoped to the job it came from, so it never shows under a different job
+  // (e.g. after a 404 reload auto-selects the next job).
+  const [applyError, setApplyError] = useState<{ jobId: string; message: string } | null>(null)
 
   // `silent` refreshes in place after a conflict, without the full-page spinner.
   const loadJobList = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
@@ -171,7 +173,7 @@ function CandidateJobsView({ savedOnly = false }: { savedOnly?: boolean }) {
       pushToast(`Applied to ${job.title}`, 'success')
     } catch (err) {
       const message = apiErrorMessage(err, 'Could not apply. Please try again.')
-      setApplyError(message)
+      setApplyError({ jobId: job.id, message })
       pushToast(message, 'error')
       if (err instanceof ApiError && err.code === 'ALREADY_APPLIED') {
         // Show the applied state right away; the reload below confirms it from the server.
@@ -377,7 +379,7 @@ function CandidateJobsView({ savedOnly = false }: { savedOnly?: boolean }) {
           job={selectedJob}
           candidateSkills={candidateSkills}
           isApplying={isApplying}
-          applyError={applyError}
+          applyError={applyError && applyError.jobId === selectedJob?.id ? applyError.message : null}
           isSaved={selectedJob ? isSaved(selectedJob.id) : false}
           onApply={() => selectedJob && void handleApply(selectedJob)}
           onToggleSave={() =>
