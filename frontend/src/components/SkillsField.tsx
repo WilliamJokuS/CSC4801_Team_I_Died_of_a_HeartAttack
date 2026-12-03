@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from 'react'
 import { LIMITS } from '../lib/formLimits'
+import { clipSkill, skillLength } from '../lib/skillLength'
 
 interface SkillsFieldProps {
   skills: string[]
@@ -27,8 +28,13 @@ function SkillsField({
   const skillInput = draft ?? localInput
   const setSkillInput = (value: string) => (onDraftChange ? onDraftChange(value) : setLocalInput(value))
 
+  // Counted the way the backend checks it (lowercased), so the counter can't show 49 / 50
+  // for a skill the server would reject as 51 characters.
+  const inputLength = skillLength(skillInput)
+  const inputTooLong = inputLength > LIMITS.skillMaxLength
+
   function addSkill(raw: string) {
-    const trimmed = raw.trim().slice(0, LIMITS.skillMaxLength)
+    const trimmed = clipSkill(raw)
     if (!trimmed) {
       return
     }
@@ -85,8 +91,11 @@ function SkillsField({
         </button>
       </div>
       <p className="mt-1 text-xs text-gray-500">
-        {skills.length} / {LIMITS.skillsMaxCount} skills · {skillInput.length} / {LIMITS.skillMaxLength} chars in
-        input
+        {skills.length} / {LIMITS.skillsMaxCount} skills ·{' '}
+        <span className={inputTooLong ? 'font-medium text-red-600' : undefined}>
+          {inputLength} / {LIMITS.skillMaxLength} chars in input
+          {inputTooLong ? ' (too long, it will be shortened)' : ''}
+        </span>
       </p>
       {skills.length > 0 ? (
         <ul className="mt-3 flex flex-wrap gap-2">

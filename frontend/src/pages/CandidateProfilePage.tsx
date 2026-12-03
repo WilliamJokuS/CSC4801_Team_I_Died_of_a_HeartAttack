@@ -7,6 +7,7 @@ import { useAuth } from '../hooks/useAuth'
 import { apiErrorMessage } from '../lib/apiErrorMessage'
 import { initialsFromDisplayName } from '../lib/companyLogoStyle'
 import { stringArraysEqual, withDraftEntry } from '../lib/formChange'
+import { clipSkill } from '../lib/skillLength'
 import { LIMITS } from '../lib/formLimits'
 import { isPreviewUser, PREVIEW_PROFILE_KEY } from '../lib/preview'
 
@@ -137,7 +138,7 @@ function CandidateProfilePage() {
     setIsSaving(true)
 
     // Include a skill that was typed but not yet added with Enter / "Add".
-    const skillsToSave = withDraftEntry(skills, skillDraft, LIMITS.skillMaxLength, LIMITS.skillsMaxCount)
+    const skillsToSave = withDraftEntry(skills, clipSkill(skillDraft), LIMITS.skillMaxLength, LIMITS.skillsMaxCount)
     setSkills(skillsToSave)
     setSkillDraft('')
 
