@@ -41,6 +41,8 @@ function EmployerApplicantsPage() {
   const [infoMessage, setInfoMessage] = useState<string | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
   const pendingUpdates = useRef(new Set<string>())
+  // Bumped by each background refresh, so an older refresh can't overwrite a newer one.
+  const refreshSeq = useRef(0)
   const [updatingIds, setUpdatingIds] = useState<ReadonlySet<string>>(new Set())
   const [pendingStatusChange, setPendingStatusChange] = useState<{
     applicationId: string
@@ -105,20 +107,36 @@ function EmployerApplicantsPage() {
     return counts
   }, [applicants])
 
-  // Fetch the booked slot's time for one row. On failure the row keeps showing "Booked (slot …)".
-  async function refreshInterviewSlot(forJobId: string, applicationId: string) {
+  // Re-read the job and applicants after a status change, without the full-page spinner. The job
+  // may have been edited in another tab since this page loaded, so match scores and skills can be
+  // stale; this also fills in the time of an interview booked after the page loaded.
+  async function refreshApplicants(forJobId: string) {
+    const seq = ++refreshSeq.current
     try {
-      const fresh = (await applicationsApi.listApplicants(forJobId)).find((item) => item.id === applicationId)
-      if (!fresh) return
+      const [jobResult, applicantResult] = await Promise.all([
+        jobsApi.get(forJobId),
+        applicationsApi.listApplicants(forJobId),
+      ])
+      if (seq !== refreshSeq.current) return
+      const freshById = new Map(applicantResult.map((item) => [item.id, normalizeScoredApplication(item)]))
+      setJob(normalizeEmployerJob({ ...jobResult, applicant_count: applicantResult.length }))
+      // Take the fresh score, skills and interview time, but keep each row's status and booked slot
+      // as this page last saved them: another status change may still be in flight.
       setApplicants((currentList) =>
-        currentList.map((item) =>
-          item.id === applicationId
-            ? { ...item, interview_slot_id: fresh.interview_slot_id, interview_slot: fresh.interview_slot ?? null }
-            : item,
-        ),
+        currentList.map((item) => {
+          const fresh = freshById.get(item.id)
+          if (!fresh) return item
+          return {
+            ...fresh,
+            status: item.status,
+            interview_slot_id: item.interview_slot_id,
+            interview_slot:
+              fresh.interview_slot_id === item.interview_slot_id ? fresh.interview_slot : item.interview_slot,
+          }
+        }),
       )
     } catch {
-      // Status change already succeeded; the slot ID fallback is still shown.
+      // Status change already succeeded; keep the rows as updated (a booking still shows "Booked (slot …)").
     }
   }
 
@@ -143,8 +161,6 @@ function EmployerApplicantsPage() {
         // The candidate may have booked after this page loaded, so take the booking from the response
         // rather than trusting the cached row. Keep the cached slot details only if they are for that slot.
         const slotId = updated.interview_slot_id ?? null
-        const cachedRow = applicants.find((item) => item.id === applicationId)
-        const hasSlotDetails = slotId !== null && cachedRow?.interview_slot?.id === slotId
         setApplicants((currentList) =>
           currentList.map((item) =>
             item.id === applicationId
@@ -157,8 +173,8 @@ function EmployerApplicantsPage() {
               : item,
           ),
         )
-        if (slotId && !hasSlotDetails && jobId) {
-          void refreshInterviewSlot(jobId, applicationId)
+        if (jobId) {
+          void refreshApplicants(jobId)
         }
       }
       if (savedStatus === 'Accepted') {
