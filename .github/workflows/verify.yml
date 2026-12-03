@@ -51,3 +51,4 @@ jobs:
         with:
           persist-credentials: false
       - run: docker build -t csc4801-recruiting .
+      - run: docker run --rm csc4801-recruiting npm --prefix /app/testing run test:bugs

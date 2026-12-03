@@ -8,8 +8,10 @@ WORKDIR /app
 COPY backend ./backend
 COPY frontend ./frontend
 COPY testing ./testing
-COPY README.md INSTALL.md SPEC.md AGENTS.md .env.example ./
+COPY README.md INSTALL.md SPEC.md AGENTS.md LICENSE .env.example ./
 COPY Contract ./Contract
+COPY reference ./reference
+COPY specs ./specs
 COPY .github ./.github
 
 RUN DATABASE_URL=postgres://app:app@localhost:5432/recruiting npm --prefix backend ci \
