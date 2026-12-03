@@ -40,3 +40,15 @@ export function compareScoredJobs(
     compareText(a.id, b.id)
   )
 }
+
+/** Employer applicant order: score desc, then case-insensitive display name, then candidate id (same as the backend). */
+export function compareApplicants(
+  a: { match_score: number; candidate: { display_name: string; id: string } },
+  b: { match_score: number; candidate: { display_name: string; id: string } },
+): number {
+  return (
+    b.match_score - a.match_score ||
+    compareText(a.candidate.display_name.toLowerCase(), b.candidate.display_name.toLowerCase()) ||
+    compareText(a.candidate.id, b.candidate.id)
+  )
+}

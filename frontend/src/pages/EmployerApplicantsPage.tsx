@@ -13,6 +13,7 @@ import {
 import { apiErrorMessage } from '../lib/apiErrorMessage'
 import { formatDateTime } from '../lib/formatDateTime'
 import { interviewSummary } from '../lib/interviewDisplay'
+import { compareApplicants } from '../lib/matchScore'
 import { candidateHasSkill, matchScoreBadgeClass } from '../lib/matchScoreStyles'
 import { missingRequiredSkills } from '../lib/missingSkills'
 import { normalizeEmployerJob, normalizeScoredApplication } from '../lib/normalizeApi'
@@ -118,23 +119,27 @@ function EmployerApplicantsPage() {
         applicationsApi.listApplicants(forJobId),
       ])
       if (seq !== refreshSeq.current) return
-      const freshById = new Map(applicantResult.map((item) => [item.id, normalizeScoredApplication(item)]))
-      setJob(normalizeEmployerJob({ ...jobResult, applicant_count: applicantResult.length }))
+      const freshList = applicantResult.map(normalizeScoredApplication)
+      setJob(normalizeEmployerJob({ ...jobResult, applicant_count: freshList.length }))
       // Take the fresh score, skills and interview time, but keep each row's status and booked slot
-      // as this page last saved them: another status change may still be in flight.
-      setApplicants((currentList) =>
-        currentList.map((item) => {
-          const fresh = freshById.get(item.id)
-          if (!fresh) return item
-          return {
-            ...fresh,
-            status: item.status,
-            interview_slot_id: item.interview_slot_id,
-            interview_slot:
-              fresh.interview_slot_id === item.interview_slot_id ? fresh.interview_slot : item.interview_slot,
-          }
-        }),
-      )
+      // as this page last saved them: another status change may still be in flight. Re-sort, since
+      // the fresh scores can change the order (FP-EMP-3).
+      setApplicants((currentList) => {
+        const currentById = new Map(currentList.map((item) => [item.id, item]))
+        return freshList
+          .map((fresh) => {
+            const item = currentById.get(fresh.id)
+            if (!item) return fresh
+            return {
+              ...fresh,
+              status: item.status,
+              interview_slot_id: item.interview_slot_id,
+              interview_slot:
+                fresh.interview_slot_id === item.interview_slot_id ? fresh.interview_slot : item.interview_slot,
+            }
+          })
+          .sort(compareApplicants)
+      })
     } catch {
       // Status change already succeeded; keep the rows as updated (a booking still shows "Booked (slot …)").
     }
