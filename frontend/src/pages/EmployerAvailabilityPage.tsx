@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { schedulingApi } from '../api/endpoints'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import LoadingScreen from '../components/LoadingScreen'
@@ -59,30 +59,48 @@ function EmployerAvailabilityPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [infoMessage, setInfoMessage] = useState<string | null>(null)
+  // Slots this page itself created via a successful POST response, so a reload triggered by a
+  // *different* create's conflict can keep showing one even if the list endpoint hasn't caught up
+  // yet (mergeLocal below), instead of a reload wiping it from view.
+  const locallyCreatedIds = useRef(new Set<string>())
 
-  const loadSlots = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
-    if (!silent) {
-      setIsLoading(true)
-      setInfoMessage(null)
-    }
-    setLoadError(null)
+  const loadSlots = useCallback(
+    async ({ silent = false, mergeLocal = false }: { silent?: boolean; mergeLocal?: boolean } = {}) => {
+      if (!silent) {
+        setIsLoading(true)
+        setInfoMessage(null)
+      }
+      setLoadError(null)
 
-    if (previewMode) {
-      setSlots(loadPreviewEmployerAvailability())
-      setInfoMessage('Preview mode: 30-minute slots shared with the candidate booking preview.')
-      setIsLoading(false)
-      return
-    }
+      if (previewMode) {
+        setSlots(loadPreviewEmployerAvailability())
+        setInfoMessage('Preview mode: 30-minute slots shared with the candidate booking preview.')
+        setIsLoading(false)
+        return
+      }
 
-    try {
-      const result = await schedulingApi.listMySlots()
-      setSlots(result.sort((a, b) => a.start_time.localeCompare(b.start_time)))
-    } catch (err) {
-      setLoadError(apiErrorMessage(err, 'Could not load availability. Please try again.'))
-    } finally {
-      setIsLoading(false)
-    }
-  }, [previewMode])
+      try {
+        const result = await schedulingApi.listMySlots()
+        const sorted = result.sort((a, b) => a.start_time.localeCompare(b.start_time))
+        if (mergeLocal) {
+          setSlots((current) => {
+            const freshIds = new Set(sorted.map((slot) => slot.id))
+            const localOnly = current.filter(
+              (slot) => locallyCreatedIds.current.has(slot.id) && !freshIds.has(slot.id),
+            )
+            return [...sorted, ...localOnly].sort((a, b) => a.start_time.localeCompare(b.start_time))
+          })
+        } else {
+          setSlots(sorted)
+        }
+      } catch (err) {
+        setLoadError(apiErrorMessage(err, 'Could not load availability. Please try again.'))
+      } finally {
+        setIsLoading(false)
+      }
+    },
+    [previewMode],
+  )
 
   useEffect(() => {
     void loadSlots()
@@ -142,6 +160,7 @@ function EmployerAvailabilityPage() {
         setSlots(loadPreviewEmployerAvailability())
       } else {
         const created = await schedulingApi.createSlot(payload)
+        locallyCreatedIds.current.add(created.id)
         setSlots((current) =>
           [...current, { ...created, booking: null }].sort((a, b) =>
             a.start_time.localeCompare(b.start_time),
@@ -153,6 +172,7 @@ function EmployerAvailabilityPage() {
       pushToast('Availability slot added', 'success')
     } catch (err) {
       setActionError(apiErrorMessage(err, 'Could not create slot. Please try again.'))
+      if (isStaleStateError(err)) await loadSlots({ silent: true, mergeLocal: true })
     } finally {
       setIsCreating(false)
     }
@@ -270,11 +290,12 @@ function EmployerAvailabilityPage() {
           required
           step={1800}
           value={startInput}
+          disabled={isCreating}
           onChange={(e) => {
             setStartInput(e.target.value)
             setSelectedInstant('')
           }}
-          className="input-field mt-2 max-w-xs py-2"
+          className="input-field mt-2 max-w-xs py-2 disabled:opacity-50"
         />
 
         {instants.length > 1 && (
@@ -283,8 +304,9 @@ function EmployerAvailabilityPage() {
             <select
               required
               value={selectedInstant}
+              disabled={isCreating}
               onChange={(e) => setSelectedInstant(e.target.value)}
-              className="input-field mt-1 block max-w-xs py-2"
+              className="input-field mt-1 block max-w-xs py-2 disabled:opacity-50"
             >
               <option value="">Choose an offset</option>
               {instants.map((date) => (

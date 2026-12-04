@@ -163,7 +163,7 @@ function CandidateOverviewPage() {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
-        <section className="card-panel">
+        <section className="card-panel min-w-0">
           <h3 className="text-[17px] font-bold">Recommended roles</h3>
           {recommended.length === 0 ? (
             <p className="mt-4 text-sm text-muted">No jobs posted yet.</p>
@@ -172,7 +172,7 @@ function CandidateOverviewPage() {
               <div key={job.id} className="flex items-center gap-3 border-t border-line py-3.5 first:border-t-0">
                 <CompanyLogo name={job.company_name} size="md" />
                 <div className="min-w-0 flex-1">
-                  <b className="block text-sm">{job.title}</b>
+                  <b className="block truncate text-sm">{job.title}</b>
                   <span className="text-xs text-muted">
                     {job.company_name}
                     {(job.tags ?? [])[0] ? ` · ${(job.tags ?? [])[0]}` : ''}

@@ -44,6 +44,11 @@ function EmployerApplicantsPage() {
   const pendingUpdates = useRef(new Set<string>())
   // Bumped by each background refresh, so an older refresh can't overwrite a newer one.
   const refreshSeq = useRef(0)
+  // Applications whose status/slot this page itself has saved via a direct PUT response.
+  // GET /applicants can still echo a stale value for one of these right after the write, so a
+  // background refresh keeps the locally-confirmed value for these rows and only these rows;
+  // every other row has no such race and always takes the fresh value (FP-EMP-3, FP-SCHED-2).
+  const locallyConfirmed = useRef(new Set<string>())
   const [updatingIds, setUpdatingIds] = useState<ReadonlySet<string>>(new Set())
   const [pendingStatusChange, setPendingStatusChange] = useState<{
     applicationId: string
@@ -121,13 +126,18 @@ function EmployerApplicantsPage() {
       if (seq !== refreshSeq.current) return
       const freshList = applicantResult.map(normalizeScoredApplication)
       setJob(normalizeEmployerJob({ ...jobResult, applicant_count: freshList.length }))
-      // Take the fresh score, skills and interview time, but keep each row's status and booked slot
-      // as this page last saved them: another status change may still be in flight. Re-sort, since
-      // the fresh scores can change the order (FP-EMP-3).
+      // Take the fresh status, score, skills and interview time for every row, except one this page
+      // has itself locally confirmed via a direct PUT response (locallyConfirmed): the list endpoint
+      // can still echo a stale value for that row for a while after the write, so keep the
+      // locally-confirmed value there instead of regressing it. Every other row has no such race --
+      // a status change or booking made elsewhere (another tab/session) must show up here, not be
+      // discarded (FP-EMP-3, FP-SCHED-2). Re-sort, since the fresh scores and statuses can change
+      // the order (FP-EMP-3).
       setApplicants((currentList) => {
         const currentById = new Map(currentList.map((item) => [item.id, item]))
         return freshList
           .map((fresh) => {
+            if (!locallyConfirmed.current.has(fresh.id)) return fresh
             const item = currentById.get(fresh.id)
             if (!item) return fresh
             return {
@@ -141,7 +151,7 @@ function EmployerApplicantsPage() {
           .sort(compareApplicants)
       })
     } catch {
-      // Status change already succeeded; keep the rows as updated (a booking still shows "Booked (slot …)").
+      // Status change already succeeded; keep the row as updated (a booking still shows "Booked (slot …)").
     }
   }
 
@@ -163,6 +173,7 @@ function EmployerApplicantsPage() {
       } else {
         const updated = await applicationsApi.setStatus(applicationId, status)
         savedStatus = updated.status
+        locallyConfirmed.current.add(applicationId)
         // The candidate may have booked after this page loaded, so take the booking from the response
         // rather than trusting the cached row. Keep the cached slot details only if they are for that slot.
         const slotId = updated.interview_slot_id ?? null
