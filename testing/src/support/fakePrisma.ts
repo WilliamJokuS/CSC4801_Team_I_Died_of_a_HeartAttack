@@ -276,11 +276,34 @@ export class FakePrisma {
       const s = this.t.slots.find((x) => x.id === id && (employerId === undefined || x.employerId === employerId));
       return s ? [{ employer_id: s.employerId, is_booked: s.isBooked }] : [];
     }
-    if (text.includes('FROM availability_slots')) return this.t.slots.some((x) => x.id === id) ? [{ id }] : [];
-    if (text.includes('FROM applications')) return this.t.applications.some((x) => x.id === id) ? [{ id }] : [];
+    if (text.includes('FROM availability_slots')) {
+      const employerId = text.includes('AND employer_id =') ? (values[1] as string) : undefined;
+      return this.t.slots.some((x) => x.id === id && (employerId === undefined || x.employerId === employerId))
+        ? [{ id }]
+        : [];
+    }
+    if (text.includes('FROM applications')) {
+      const candidateId = text.includes('AND candidate_id =') ? (values[1] as string) : undefined;
+      return this.t.applications.some(
+        (x) => x.id === id && (candidateId === undefined || x.candidateId === candidateId),
+      )
+        ? [{ id }]
+        : [];
+    }
     if (text.includes('FROM jobs')) {
       const activeOnly = text.includes('is_active');
-      return this.t.jobs.some((j) => j.id === id && (!activeOnly || j.isActive)) ? [{ id }] : [];
+      const employerId = text.includes('AND employer_id =') ? (values[1] as string) : undefined;
+      const job = this.t.jobs.find(
+        (j) =>
+          j.id === id &&
+          (!activeOnly || j.isActive) &&
+          (employerId === undefined || j.employerId === employerId),
+      );
+      if (!job) return [];
+      return text.includes('required_skills') ? [{ requiredSkills: job.requiredSkills }] : [{ id }];
+    }
+    if (text.includes('FROM users')) {
+      return this.t.users.some((u) => u.id === id) ? [{ id }] : [];
     }
     throw new Error(`fakePrisma: unrecognised raw query: ${text}`);
   };
