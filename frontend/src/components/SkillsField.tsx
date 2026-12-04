@@ -55,6 +55,12 @@ function SkillsField({
   }
 
   function handleSkillKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    // While an IME composition is active (e.g. typing Chinese/Japanese/Korean), the Enter
+    // keystroke confirms the composition rather than submitting the field. Committing a skill
+    // on that keystroke would add whatever partial text the IME had staged.
+    if (event.nativeEvent.isComposing) {
+      return
+    }
     if (event.key === 'Enter' || event.key === ',') {
       event.preventDefault()
       addSkill(skillInput)
