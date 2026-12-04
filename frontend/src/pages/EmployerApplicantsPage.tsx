@@ -126,13 +126,15 @@ function EmployerApplicantsPage() {
       if (seq !== refreshSeq.current) return
       const freshList = applicantResult.map(normalizeScoredApplication)
       setJob(normalizeEmployerJob({ ...jobResult, applicant_count: freshList.length }))
-      // Take the fresh status, score, skills and interview time for every row, except one this page
-      // has itself locally confirmed via a direct PUT response (locallyConfirmed): the list endpoint
-      // can still echo a stale value for that row for a while after the write, so keep the
-      // locally-confirmed value there instead of regressing it. Every other row has no such race --
-      // a status change or booking made elsewhere (another tab/session) must show up here, not be
-      // discarded (FP-EMP-3, FP-SCHED-2). Re-sort, since the fresh scores and statuses can change
-      // the order (FP-EMP-3).
+      // Take the fresh score, skills, booking and interview time for every row unconditionally --
+      // a booking is the candidate's own action and can change at any time regardless of anything
+      // this page has done, so it must never be pinned to an old value (FP-SCHED-2). The one
+      // exception is `status` on a row this page has itself locally confirmed via a direct PUT
+      // response (locallyConfirmed): the list endpoint can still echo a stale status for that row
+      // for a while after the write, so keep the locally-confirmed status there instead of
+      // regressing it. Every other row's status has no such race -- a status change made elsewhere
+      // (another tab/session) must show up here, not be discarded (FP-EMP-3). Re-sort, since the
+      // fresh scores and statuses can change the order (FP-EMP-3).
       setApplicants((currentList) => {
         const currentById = new Map(currentList.map((item) => [item.id, item]))
         return freshList
@@ -140,13 +142,7 @@ function EmployerApplicantsPage() {
             if (!locallyConfirmed.current.has(fresh.id)) return fresh
             const item = currentById.get(fresh.id)
             if (!item) return fresh
-            return {
-              ...fresh,
-              status: item.status,
-              interview_slot_id: item.interview_slot_id,
-              interview_slot:
-                fresh.interview_slot_id === item.interview_slot_id ? fresh.interview_slot : item.interview_slot,
-            }
+            return { ...fresh, status: item.status }
           })
           .sort(compareApplicants)
       })
@@ -313,6 +309,20 @@ function EmployerApplicantsPage() {
                     <h2 className="text-lg font-medium text-ink">
                       {applicant.candidate?.display_name ?? 'Candidate'}
                     </h2>
+                    {/* Two distinct accounts can share a display name (FP-EMP-3); a short, stable
+                        fragment of the candidate's own id keeps otherwise-identical cards tellable
+                        apart without showing email or the full id. Kept out of the <h2> so it
+                        doesn't change the heading's accessible name. */}
+                    <p
+                      className="text-xs text-muted"
+                      title={`Candidate ID: ${applicant.candidate?.id ?? applicant.candidate_id}`}
+                    >
+                      {/* Wrapped in parens (not just a leading '#') so the badge's last character is
+                          never a digit -- plain text concatenation in the DOM has no separator, and
+                          an id fragment ending in a digit would otherwise run into an adjacent "N%
+                          match" and read as a different number (e.g. "...10% match" for a 0% score). */}
+                      (#{(applicant.candidate?.id ?? applicant.candidate_id).slice(0, 8)})
+                    </p>
                     <span
                       className={`mt-2 inline-block rounded-md px-2 py-1 text-xs font-bold ${matchScoreBadgeClass(applicant.match_score)}`}
                     >

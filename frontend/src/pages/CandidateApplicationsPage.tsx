@@ -165,7 +165,7 @@ function CandidateApplicationsPage() {
       </div>
 
       <div className="flex flex-col gap-[11px]">
-        {filtered.length === 0 ? (
+        {!loadError && filtered.length === 0 ? (
           <div className="rounded-[15px] border border-dashed border-[#dce6dc] bg-white px-5 py-12 text-center text-[#829082]">
             <b className="mb-2 block text-ink-strong">No applications in this category</b>
             <Link to="/candidate/jobs" className="btn-secondary mt-4 inline-block">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { schedulingApi } from '../api/endpoints'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import LoadingScreen from '../components/LoadingScreen'
@@ -59,13 +59,9 @@ function EmployerAvailabilityPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [infoMessage, setInfoMessage] = useState<string | null>(null)
-  // Slots this page itself created via a successful POST response, so a reload triggered by a
-  // *different* create's conflict can keep showing one even if the list endpoint hasn't caught up
-  // yet (mergeLocal below), instead of a reload wiping it from view.
-  const locallyCreatedIds = useRef(new Set<string>())
 
   const loadSlots = useCallback(
-    async ({ silent = false, mergeLocal = false }: { silent?: boolean; mergeLocal?: boolean } = {}) => {
+    async ({ silent = false }: { silent?: boolean } = {}) => {
       if (!silent) {
         setIsLoading(true)
         setInfoMessage(null)
@@ -80,19 +76,12 @@ function EmployerAvailabilityPage() {
       }
 
       try {
+        // Always take the server's list as-is: it is the only side that knows whether a slot
+        // this client created locally still exists (another client may have deleted it since),
+        // so re-injecting any locally-remembered id here can resurrect an already-deleted slot
+        // as a zombie row (FP-SCHED-1).
         const result = await schedulingApi.listMySlots()
-        const sorted = result.sort((a, b) => a.start_time.localeCompare(b.start_time))
-        if (mergeLocal) {
-          setSlots((current) => {
-            const freshIds = new Set(sorted.map((slot) => slot.id))
-            const localOnly = current.filter(
-              (slot) => locallyCreatedIds.current.has(slot.id) && !freshIds.has(slot.id),
-            )
-            return [...sorted, ...localOnly].sort((a, b) => a.start_time.localeCompare(b.start_time))
-          })
-        } else {
-          setSlots(sorted)
-        }
+        setSlots(result.sort((a, b) => a.start_time.localeCompare(b.start_time)))
       } catch (err) {
         setLoadError(apiErrorMessage(err, 'Could not load availability. Please try again.'))
       } finally {
@@ -160,7 +149,6 @@ function EmployerAvailabilityPage() {
         setSlots(loadPreviewEmployerAvailability())
       } else {
         const created = await schedulingApi.createSlot(payload)
-        locallyCreatedIds.current.add(created.id)
         setSlots((current) =>
           [...current, { ...created, booking: null }].sort((a, b) =>
             a.start_time.localeCompare(b.start_time),
@@ -172,7 +160,7 @@ function EmployerAvailabilityPage() {
       pushToast('Availability slot added', 'success')
     } catch (err) {
       setActionError(apiErrorMessage(err, 'Could not create slot. Please try again.'))
-      if (isStaleStateError(err)) await loadSlots({ silent: true, mergeLocal: true })
+      if (isStaleStateError(err)) await loadSlots({ silent: true })
     } finally {
       setIsCreating(false)
     }
@@ -325,28 +313,29 @@ function EmployerAvailabilityPage() {
         </button>
       </form>
 
-      {slots.length === 0 ? (
-        <p className="mt-6 rounded-panel border border-dashed border-line px-4 py-8 text-center text-sm text-muted">
-          No availability slots yet. Add your first slot above.
-        </p>
-      ) : (
-        <>
-          <section className="mt-8">
-            <h2 className="text-lg font-semibold text-ink">Upcoming</h2>
-            {upcoming.length === 0 ? (
-              <p className="mt-2 text-sm text-muted">No upcoming slots.</p>
-            ) : (
-              renderSlotList(upcoming)
-            )}
-          </section>
-          {past.length > 0 && (
+      {!loadError &&
+        (slots.length === 0 ? (
+          <p className="mt-6 rounded-panel border border-dashed border-line px-4 py-8 text-center text-sm text-muted">
+            No availability slots yet. Add your first slot above.
+          </p>
+        ) : (
+          <>
             <section className="mt-8">
-              <h2 className="text-lg font-semibold text-muted">Past</h2>
-              {renderSlotList(past)}
+              <h2 className="text-lg font-semibold text-ink">Upcoming</h2>
+              {upcoming.length === 0 ? (
+                <p className="mt-2 text-sm text-muted">No upcoming slots.</p>
+              ) : (
+                renderSlotList(upcoming)
+              )}
             </section>
-          )}
-        </>
-      )}
+            {past.length > 0 && (
+              <section className="mt-8">
+                <h2 className="text-lg font-semibold text-muted">Past</h2>
+                {renderSlotList(past)}
+              </section>
+            )}
+          </>
+        ))}
 
       <ConfirmDialog
         open={Boolean(slotPendingDelete)}
