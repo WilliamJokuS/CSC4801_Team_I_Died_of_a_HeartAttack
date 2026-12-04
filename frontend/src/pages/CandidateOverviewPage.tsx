@@ -123,7 +123,7 @@ function CandidateOverviewPage() {
 
         <div className="card-panel">
           <h3 className="text-base font-bold">Application activity</h3>
-          {recentApps.length === 0 ? (
+          {!loadError && recentApps.length === 0 ? (
             <p className="mt-4 text-sm text-muted">No applications yet.</p>
           ) : (
             <ul className="mt-2">
@@ -165,7 +165,7 @@ function CandidateOverviewPage() {
       <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
         <section className="card-panel min-w-0">
           <h3 className="text-[17px] font-bold">Recommended roles</h3>
-          {recommended.length === 0 ? (
+          {!loadError && recommended.length === 0 ? (
             <p className="mt-4 text-sm text-muted">No jobs posted yet.</p>
           ) : (
             recommended.map((job) => (
