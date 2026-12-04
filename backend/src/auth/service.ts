@@ -1,3 +1,4 @@
+import { domainToASCII } from 'node:url';
 import { z } from 'zod';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -32,11 +33,23 @@ export interface AuthDeps {
   jwtExpiresIn: string;
 }
 
-const normalizedEmail = persistedText.trim().toLowerCase();
+const normalizedEmail = persistedText.trim().transform((email) => {
+  const separator = email.lastIndexOf('@');
+  const domain = email.slice(separator + 1);
+
+  // Browsers may submit either Unicode or Punycode for the same domain.
+  // Exclude ASCII URL syntax before conversion so it cannot rewrite a malformed address.
+  if (separator !== -1 && /[^\p{ASCII}]/u.test(domain) && /^[a-zA-Z0-9.\u0080-\u{10FFFF}-]+$/u.test(domain)) {
+    const asciiDomain = domainToASCII(domain);
+    if (asciiDomain) return (email.slice(0, separator + 1) + asciiDomain).toLowerCase();
+  }
+
+  return email.toLowerCase();
+});
 const emailAddress = z.email({ message: 'must be a valid email address' });
 
 export const registerSchema = z.object({
-  email: normalizedEmail.max(254, 'must be at most 254 characters').pipe(emailAddress),
+  email: normalizedEmail.pipe(z.string().max(254, 'must be at most 254 characters').pipe(emailAddress)),
   password: z
     .string()
     .refine((password) => Buffer.byteLength(password, 'utf8') >= 8, 'must be at least 8 bytes')
