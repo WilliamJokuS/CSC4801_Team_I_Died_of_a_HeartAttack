@@ -10,6 +10,7 @@ interface TagsFieldProps {
   /** Optional controlled draft text, so the parent form can commit it on submit. */
   draft?: string
   onDraftChange?: (draft: string) => void
+  disabled?: boolean
 }
 
 function TagsField({
@@ -20,6 +21,7 @@ function TagsField({
   maxTags = LIMITS.tagsMaxCount,
   draft,
   onDraftChange,
+  disabled = false,
 }: TagsFieldProps) {
   const [localInput, setLocalInput] = useState('')
   const tagInput = draft ?? localInput
@@ -65,14 +67,14 @@ function TagsField({
           maxLength={LIMITS.tagMaxLength}
           onChange={(e) => setTagInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          disabled={tags.length >= maxTags}
+          disabled={disabled || tags.length >= maxTags}
           placeholder="e.g. Remote"
           className="flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-gray-500 focus:outline-none disabled:opacity-50"
         />
         <button
           type="button"
           onClick={() => addTag(tagInput)}
-          disabled={tags.length >= maxTags}
+          disabled={disabled || tags.length >= maxTags}
           className="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
         >
           Add
@@ -90,6 +92,7 @@ function TagsField({
                 <button
                   type="button"
                   onClick={() => removeTag(tag)}
+                  disabled={disabled}
                   aria-label={`Remove ${tag}`}
                   className="text-blue-700 hover:text-blue-950"
                 >

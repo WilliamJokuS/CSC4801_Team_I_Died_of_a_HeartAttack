@@ -255,8 +255,9 @@ function EmployerJobFormPage() {
             required
             maxLength={LIMITS.jobTitleMaxLength}
             value={title}
+            disabled={isSaving}
             onChange={(e) => setTitle(e.target.value)}
-            className="input-field mt-1 py-2"
+            className="input-field mt-1 py-2 disabled:opacity-50"
           />
           <p className="mt-1 text-xs text-muted">
             {title.length} / {LIMITS.jobTitleMaxLength} characters
@@ -272,8 +273,9 @@ function EmployerJobFormPage() {
             required
             rows={8}
             value={description}
+            disabled={isSaving}
             onChange={(e) => setDescription(e.target.value)}
-            className="input-field mt-1 py-2"
+            className="input-field mt-1 py-2 disabled:opacity-50"
           />
         </div>
 
@@ -283,8 +285,16 @@ function EmployerJobFormPage() {
           draft={skillDraft}
           onDraftChange={setSkillDraft}
           inputId="job_skills"
+          disabled={isSaving}
         />
-        <TagsField tags={tags} onChange={setTags} draft={tagDraft} onDraftChange={setTagDraft} inputId="job_tags" />
+        <TagsField
+          tags={tags}
+          onChange={setTags}
+          draft={tagDraft}
+          onDraftChange={setTagDraft}
+          inputId="job_tags"
+          disabled={isSaving}
+        />
 
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 
