@@ -823,51 +823,51 @@ describe('Employer pages (FP-EMP-1, FP-EMP-2, FP-EMP-3, FP-SCHED-1)', () => {
     let createAttempt = 0;
     let createdPayload: { start_time: string; end_time: string } | null = null;
     let deletedSlotId: string | null = null;
+    const serverSlots: Array<Record<string, unknown>> = [
+      {
+        id: 'slot-booked',
+        employer_id: 'emp-1',
+        start_time: '2027-07-01T09:00:00.000Z',
+        end_time: '2027-07-01T09:30:00.000Z',
+        is_booked: true,
+        booking: {
+          application_id: 'app-1',
+          job_id: 'job-1',
+          job_title: 'Backend Engineer',
+          candidate_id: 'cand-1',
+          candidate_display_name: 'Alice Tan',
+        },
+      },
+      {
+        id: 'slot-open',
+        employer_id: 'emp-1',
+        start_time: '2027-07-01T10:00:00.000Z',
+        end_time: '2027-07-01T10:30:00.000Z',
+        is_booked: false,
+        booking: null,
+      },
+    ];
 
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url.endsWith('/api/employers/me/availability') && (!init?.method || init.method === 'GET')) {
-          return jsonRes([
-            {
-              id: 'slot-booked',
-              employer_id: 'emp-1',
-              start_time: '2027-07-01T09:00:00.000Z',
-              end_time: '2027-07-01T09:30:00.000Z',
-              is_booked: true,
-              booking: {
-                application_id: 'app-1',
-                job_id: 'job-1',
-                job_title: 'Backend Engineer',
-                candidate_id: 'cand-1',
-                candidate_display_name: 'Alice Tan',
-              },
-            },
-            {
-              id: 'slot-open',
-              employer_id: 'emp-1',
-              start_time: '2027-07-01T10:00:00.000Z',
-              end_time: '2027-07-01T10:30:00.000Z',
-              is_booked: false,
-              booking: null,
-            },
-          ]);
+          return jsonRes([...serverSlots]);
         }
         if (url.endsWith('/api/employers/me/availability') && init?.method === 'POST') {
           createAttempt += 1;
           createdPayload = JSON.parse(String(init.body));
           if (createAttempt === 1) {
-            return jsonRes(
-              {
-                id: 'slot-created',
-                employer_id: 'emp-1',
-                start_time: createdPayload!.start_time,
-                end_time: createdPayload!.end_time,
-                is_booked: false,
-              },
-              201,
-            );
+            const created = {
+              id: 'slot-created',
+              employer_id: 'emp-1',
+              start_time: createdPayload!.start_time,
+              end_time: createdPayload!.end_time,
+              is_booked: false,
+            };
+            serverSlots.push({ ...created, booking: null });
+            return jsonRes(created, 201);
           }
           return jsonRes(
             { error: { code: 'SLOT_OVERLAP', message: 'You already have a slot that overlaps this time' } },
