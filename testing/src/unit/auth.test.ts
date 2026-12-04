@@ -73,6 +73,17 @@ describe('FP-AUTH-1 registration', () => {
     ['password under 8 characters', { ...valid, password: 'short' }],
     ['password over 72 bytes (bcrypt would silently truncate it)', { ...valid, password: 'x'.repeat(73) }],
     ['multi-byte password over 72 bytes', { ...valid, password: 'é'.repeat(40) }],
+    ['emoji password over 72 bytes', { ...valid, password: '😀'.repeat(18) + 'a' }],
+    ['password with LF line break', { ...valid, password: 'Business\nDemo2026!' }],
+    ['password with CRLF line break', { ...valid, password: 'Business\r\nDemo2026!' }],
+    ['password with CR line break', { ...valid, password: 'Business\rDemo2026!' }],
+    ['password with TAB control character', { ...valid, password: 'Business\tDemo2026!' }],
+    ['password with NUL character', { ...valid, password: 'Business\u0000Demo2026!' }],
+    ['password with DEL control character', { ...valid, password: 'Business\u007FDemo2026!' }],
+    ['password with NEL (U+0085)', { ...valid, password: 'Business\u0085Demo2026!' }],
+    ['password with Unicode line separator (U+2028)', { ...valid, password: 'Business\u2028Demo2026!' }],
+    ['password with Unicode paragraph separator (U+2029)', { ...valid, password: 'Business\u2029Demo2026!' }],
+    ['password with unpaired UTF-16 surrogate', { ...valid, password: 'Business\uD800Demo2026!' }],
     ['empty display name', { ...valid, display_name: '' }],
     ['whitespace-only display name', { ...valid, display_name: '    ' }],
     ['display name over 100 characters', { ...valid, display_name: 'n'.repeat(101) }],
@@ -98,6 +109,24 @@ describe('FP-AUTH-1 registration', () => {
   it('accepts a password of exactly 72 bytes', async () => {
     const res = await ctx.api.request('POST', '/auth/register', { body: { ...valid, password: 'p'.repeat(72) } });
     expect(res.status).toBe(201);
+  });
+
+  it('accepts a 72-byte password with spaces and valid emoji surrogate pairs', async () => {
+    const emojiPassword = '😀'.repeat(18); // 18 * 4 = 72 UTF-8 bytes
+    const r1 = await ctx.api.request('POST', '/auth/register', { body: { ...valid, password: emojiPassword } });
+    expect(r1.status).toBe(201);
+    const l1 = await ctx.api.request('POST', '/auth/login', { body: { email: valid.email, password: emojiPassword } });
+    expect(l1.status).toBe(200);
+
+    const passphrase = '  correct horse battery  ';
+    const r2 = await ctx.api.request('POST', '/auth/register', {
+      body: { ...valid, email: 'spaces@example.test', password: passphrase },
+    });
+    expect(r2.status).toBe(201);
+    const l2 = await ctx.api.request('POST', '/auth/login', {
+      body: { email: 'spaces@example.test', password: passphrase },
+    });
+    expect(l2.status).toBe(200);
   });
 
   it('rejects malformed JSON with 400 INVALID_JSON', async () => {

@@ -26,7 +26,6 @@ export function createApp(deps: AppDeps) {
   const app = express();
   app.disable('x-powered-by');
   if (deps.trustedProxies) app.set('trust proxy', deps.trustedProxies);
-  app.use(express.json({ limit: '100kb' }));
 
   const api = express.Router();
 

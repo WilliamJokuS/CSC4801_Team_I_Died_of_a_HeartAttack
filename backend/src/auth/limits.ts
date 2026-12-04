@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express';
 import { rateLimit } from 'express-rate-limit';
+import { jsonBody } from '../middleware/jsonBody.js';
 
 export interface AuthLimits {
   requestsPerMinute: number;
@@ -18,6 +19,16 @@ export function limitAuthRequests({ requestsPerMinute, concurrency }: AuthLimits
 
   return (handler: RequestHandler): RequestHandler[] => [
     perClient,
+    (_req, res, next) => {
+      if (active >= concurrency) {
+        res.set('Retry-After', '1').status(503).json({
+          error: { code: 'AUTH_BUSY', message: 'Sign-in and registration are busy. Try again shortly.' },
+        });
+        return;
+      }
+      next();
+    },
+    jsonBody,
     async (req, res, next) => {
       if (active >= concurrency) {
         res.set('Retry-After', '1').status(503).json({

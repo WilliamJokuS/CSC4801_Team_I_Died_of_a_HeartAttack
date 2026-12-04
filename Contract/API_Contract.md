@@ -2,7 +2,7 @@
 
 The shared interface between the frontend and the backend. The backend implements every endpoint below; the frontend calls them. Response shapes should match TypeScript types shared between both sides — by convention, kept in `frontend/src/types/index.ts` once the frontend project exists; until then this document is the source of truth for shapes. Any change to an existing route must be agreed by the team before merge (see `AGENTS.md` "Changing the API contract").
 
-> **Status:** includes [specs/001](../specs/001-authuser-shape.md), [002](../specs/002-profile-and-job-shapes.md), [003](../specs/003-application-and-scheduling-shapes.md), [004](../specs/004-job-tags-and-ui-fields.md), [005](../specs/005-slot-overlap-and-schema-sync.md), and [006](../specs/006-pre-submission-contract-sync.md). The specs keep the reasoning behind each decision.
+> **Status:** includes [specs/001](../specs/001-authuser-shape.md), [002](../specs/002-profile-and-job-shapes.md), [003](../specs/003-application-and-scheduling-shapes.md), [004](../specs/004-job-tags-and-ui-fields.md), [005](../specs/005-slot-overlap-and-schema-sync.md), [006](../specs/006-pre-submission-contract-sync.md), [007](../specs/007-session-and-recommendation-hardening.md), and [008](../specs/008-password-input-and-auth-order.md). The specs keep the reasoning behind each decision.
 
 **Database:** PostgreSQL, accessed through the [Prisma](https://www.prisma.io/) ORM. See `Database_schema.md` for tables and `INSTALL.md` for setup.
 
@@ -14,7 +14,7 @@ The shared interface between the frontend and the backend. The backend implement
 - **Timestamps:** ISO 8601 UTC, e.g. `2026-09-23T10:00:00Z`. Timestamps sent by the client must include `Z` or an explicit offset.
 - **Lists:** plain JSON arrays, no pagination envelope.
 - **Error envelope:** `{ "error": { "code": string, "message": string } }` on all 4xx/5xx responses. Codes are listed in [Error codes](#error-codes).
-- **Status codes (FP-AUTH-3):** unauthenticated → `401`; wrong role/not owner → `403`; object doesn't exist (or caller shouldn't know it exists) → `404`; conflicting state change → `409`. Where both apply, `404` is checked before `403`: a missing object is `404` for everyone, and an existing object owned by someone else is `403`.
+- **Status codes (FP-AUTH-3):** unauthenticated → `401`; wrong role/not owner → `403`; object doesn't exist (or caller shouldn't know it exists) → `404`; conflicting state change → `409`. Where both apply, `404` is checked before `403`: a missing object is `404` for everyone, and an existing object owned by someone else is `403`. Authentication, role, and resource existence/ownership checks run before JSON body parsing and validation, and body-less routes ignore request bodies.
 - **`PUT` bodies are full replacements:** every field is required unless marked optional, and an omitted optional field is reset to its default.
 
 ---
@@ -114,7 +114,7 @@ Failures return `400 VALIDATION_ERROR`, with the offending field named in `messa
 | Field | Rule |
 |---|---|
 | `email` | valid email (≤ 254 chars on register); stored trimmed and lowercased |
-| `password` | 8–72 bytes (no NUL characters) |
+| `password` | 8–72 UTF-8 bytes; no line breaks, control characters (including NUL), Unicode line/paragraph separators (`U+2028`/`U+2029`), or unpaired UTF-16 surrogates |
 | `display_name` | non-empty after trim, ≤ 100 chars (stored trimmed) |
 | `role` | `Candidate` or `Employer` |
 | `skills`, `required_skills` | array of strings, ≤ 50 items, each ≤ 50 chars; normalized before storing, so `[" Python", "python", ""]` is stored and returned as `["python"]` |

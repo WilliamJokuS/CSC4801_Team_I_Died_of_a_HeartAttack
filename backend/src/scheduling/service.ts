@@ -160,7 +160,7 @@ export async function deleteSlot(deps: SchedulingDeps, employerId: string, slotI
 }
 
 /** Loads an application the candidate owns: missing → 404, someone else's → 403. */
-async function loadOwnedApplication(
+export async function loadOwnedApplication(
   db: Pick<PrismaClient, 'application'>,
   candidateId: string,
   applicationId: string,
@@ -232,8 +232,11 @@ export async function bookSlot(
   candidateId: string,
   applicationId: string,
   input: unknown,
+  opts?: { ownershipVerified?: boolean },
 ): Promise<Application> {
-  await loadOwnedApplication(deps.prisma, candidateId, applicationId);
+  if (!opts?.ownershipVerified) {
+    await loadOwnedApplication(deps.prisma, candidateId, applicationId);
+  }
   const { slot_id: slotId } = bookInputSchema.parse(input);
 
   try {

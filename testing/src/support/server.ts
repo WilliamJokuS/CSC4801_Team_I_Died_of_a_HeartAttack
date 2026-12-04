@@ -35,12 +35,13 @@ export function startServer(db: FakePrisma): TestServer {
       const headers: Record<string, string> = { ...opts.headers };
       if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
       let payload: string | undefined;
+      const hasContentType = Object.keys(headers).some((k) => k.toLowerCase() === 'content-type');
       if (opts.rawBody !== undefined) {
         payload = opts.rawBody;
-        headers['Content-Type'] = 'application/json';
+        if (!hasContentType) headers['Content-Type'] = 'application/json';
       } else if (opts.body !== undefined) {
         payload = JSON.stringify(opts.body);
-        headers['Content-Type'] = 'application/json';
+        if (!hasContentType) headers['Content-Type'] = 'application/json';
       }
       const res = await inject(app, { method: method as 'GET', url: `/api${path}`, headers, payload });
       return { status: res.statusCode, body: res.payload ? JSON.parse(res.payload) : undefined };
