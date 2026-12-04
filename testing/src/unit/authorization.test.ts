@@ -312,4 +312,126 @@ describe('FP-SEC-1 object access: changing an id never bypasses authorization', 
       expect(res.status).toBe(404);
     });
   });
+
+  describe('4. authorization and existence checks precede JSON parsing (malformed, oversized, unsupported charset)', () => {
+    const oversizedJson = `{"pad":"${'x'.repeat(120_000)}"}`;
+    const badCharset = { 'Content-Type': 'application/json; charset=iso-8859-1' };
+
+    it('every protected route returns 401 UNAUTHORIZED when unauthenticated even with malformed, oversized, or bad-charset JSON', async () => {
+      for (const route of PROTECTED) {
+        for (const opts of [
+          { rawBody: '{' },
+          { rawBody: oversizedJson },
+          { rawBody: '{}', headers: badCharset },
+        ]) {
+          const res = await ctx.api.request(route.method, route.path(MISSING_ID), opts);
+          expect(res.status, `unauth ${route.method} ${route.path(':id')}`).toBe(401);
+          expect(res.body.error.code).toBe('UNAUTHORIZED');
+        }
+      }
+    });
+
+    it('every role-restricted route returns 403 FORBIDDEN for wrong role even with malformed, oversized, or bad-charset JSON', async () => {
+      for (const route of PROTECTED.filter((r) => r.role !== 'any')) {
+        const wrong = route.role === 'Candidate' ? as(acme, 'Employer') : as(alice, 'Candidate');
+        for (const opts of [
+          { token: wrong, rawBody: '{' },
+          { token: wrong, rawBody: oversizedJson },
+          { token: wrong, rawBody: '{}', headers: badCharset },
+        ]) {
+          const res = await ctx.api.request(route.method, route.path(MISSING_ID), opts);
+          expect(res.status, `wrong-role ${route.method} ${route.path(':id')}`).toBe(403);
+          expect(res.body.error.code).toBe('FORBIDDEN');
+        }
+      }
+    });
+
+    it('non-owner callers receive 403 FORBIDDEN even with malformed, oversized, or bad-charset JSON', async () => {
+      const nonOwnerCases: Array<{ method: string; path: string; token: string }> = [
+        { method: 'PUT', path: `/jobs/${acmeJob}`, token: as(globex, 'Employer') },
+        { method: 'DELETE', path: `/jobs/${acmeJob}`, token: as(globex, 'Employer') },
+        { method: 'GET', path: `/jobs/${acmeJob}/applicants`, token: as(globex, 'Employer') },
+        { method: 'PUT', path: `/applications/${aliceApp}/status`, token: as(globex, 'Employer') },
+        { method: 'GET', path: `/applications/${aliceApp}/available-slots`, token: as(bob, 'Candidate') },
+        { method: 'POST', path: `/applications/${aliceApp}/book`, token: as(bob, 'Candidate') },
+        { method: 'DELETE', path: `/employers/me/availability/${acmeSlot}`, token: as(globex, 'Employer') },
+      ];
+      for (const c of nonOwnerCases) {
+        for (const opts of [
+          { token: c.token, rawBody: '{' },
+          { token: c.token, rawBody: oversizedJson },
+          { token: c.token, rawBody: '{}', headers: badCharset },
+        ]) {
+          const res = await ctx.api.request(c.method, c.path, opts);
+          expect(res.status, `non-owner ${c.method} ${c.path}`).toBe(403);
+          expect(res.body.error.code).toBe('FORBIDDEN');
+        }
+      }
+    });
+
+    it('missing, non-UUID, and soft-deleted objects return 404 NOT_FOUND before JSON body parsing', async () => {
+      const deletedJob = ctx.db.addJob({ employerId: acme, isActive: false });
+      const missingCases: Array<{ method: string; path: string; token: string }> = [
+        { method: 'PUT', path: '/jobs/999999', token: as(acme, 'Employer') },
+        { method: 'PUT', path: `/jobs/${MISSING_ID}`, token: as(acme, 'Employer') },
+        { method: 'PUT', path: `/jobs/${deletedJob}`, token: as(acme, 'Employer') },
+        { method: 'DELETE', path: '/jobs/999999', token: as(acme, 'Employer') },
+        { method: 'PUT', path: '/applications/999999/status', token: as(acme, 'Employer') },
+        { method: 'PUT', path: `/applications/${MISSING_ID}/status`, token: as(acme, 'Employer') },
+        { method: 'POST', path: '/applications/999999/book', token: as(alice, 'Candidate') },
+        { method: 'POST', path: `/applications/${MISSING_ID}/book`, token: as(alice, 'Candidate') },
+        { method: 'DELETE', path: '/employers/me/availability/999999', token: as(acme, 'Employer') },
+        { method: 'POST', path: '/no/such/route', token: as(acme, 'Employer') },
+      ];
+      for (const c of missingCases) {
+        for (const rawBody of ['{', oversizedJson]) {
+          const res = await ctx.api.request(c.method, c.path, { token: c.token, rawBody });
+          expect(res.status, `missing ${c.method} ${c.path}`).toBe(404);
+          expect(res.body.error.code).toBe('NOT_FOUND');
+        }
+      }
+    });
+
+    it('authorized callers on JSON-body routes still receive 400 INVALID_JSON and 413 PAYLOAD_TOO_LARGE', async () => {
+      const ownedBodyRoutes: Array<{ method: string; path: string; token: string }> = [
+        { method: 'PUT', path: '/candidates/me/profile', token: as(alice, 'Candidate') },
+        { method: 'PUT', path: '/employers/me/profile', token: as(acme, 'Employer') },
+        { method: 'POST', path: '/jobs', token: as(acme, 'Employer') },
+        { method: 'PUT', path: `/jobs/${acmeJob}`, token: as(acme, 'Employer') },
+        { method: 'PUT', path: `/applications/${aliceApp}/status`, token: as(acme, 'Employer') },
+        { method: 'POST', path: '/employers/me/availability', token: as(acme, 'Employer') },
+        { method: 'POST', path: `/applications/${aliceApp}/book`, token: as(alice, 'Candidate') },
+      ];
+      for (const r of ownedBodyRoutes) {
+        const malformed = await ctx.api.request(r.method, r.path, { token: r.token, rawBody: '{' });
+        expect(malformed.status, `owner malformed ${r.method} ${r.path}`).toBe(400);
+        expect(malformed.body.error.code).toBe('INVALID_JSON');
+
+        const tooLarge = await ctx.api.request(r.method, r.path, { token: r.token, rawBody: oversizedJson });
+        expect(tooLarge.status, `owner oversized ${r.method} ${r.path}`).toBe(413);
+        expect(tooLarge.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+
+        const unsupportedCharset = await ctx.api.request(r.method, r.path, {
+          token: r.token,
+          rawBody: '{}',
+          headers: badCharset,
+        });
+        expect(unsupportedCharset.status, `owner bad-charset ${r.method} ${r.path}`).toBe(400);
+        expect(unsupportedCharset.body.error.code).toBe('BAD_REQUEST');
+      }
+    });
+
+    it('body-less routes ignore malformed JSON for authorized callers', async () => {
+      const deletableJob = ctx.db.addJob({ employerId: acme, title: 'Temp Job' });
+      const applyJob = ctx.db.addJob({ employerId: globex, title: 'Open Job' });
+      const deletableSlot = ctx.db.addSlot({ employerId: globex, start: new Date(Date.now() + 7_200_000) });
+
+      expect((await ctx.api.request('GET', '/health', { rawBody: '{' })).status).toBe(200);
+      expect((await ctx.api.request('GET', '/me', { token: as(alice, 'Candidate'), rawBody: '{' })).status).toBe(200);
+      expect((await ctx.api.request('DELETE', `/jobs/${deletableJob}`, { token: as(acme, 'Employer'), rawBody: '{' })).status).toBe(204);
+      expect((await ctx.api.request('POST', `/jobs/${applyJob}/applications`, { token: as(alice, 'Candidate'), rawBody: '{' })).status).toBe(201);
+      expect((await ctx.api.request('DELETE', `/employers/me/availability/${deletableSlot}`, { token: as(globex, 'Employer'), rawBody: '{' })).status).toBe(204);
+      expect((await ctx.api.request('POST', '/auth/logout', { token: as(bob, 'Candidate'), rawBody: '{' })).status).toBe(204);
+    });
+  });
 });

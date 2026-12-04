@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { jsonBody, parseJsonBody } from '../middleware/jsonBody.js';
 import { parseId } from '../lib/params.js';
-import { createJob, deleteJob, getJob, listMyJobs, updateJob, type JobDeps } from '../jobs/service.js';
+import { createJob, deleteJob, getJob, listMyJobs, loadOwnedJob, updateJob, type JobDeps } from '../jobs/service.js';
 import { apply, listApplicants, listScoredJobs } from '../applications/service.js';
 
 export function jobsRouter(deps: JobDeps & { jwtSecret: string }): Router {
@@ -15,7 +16,7 @@ export function jobsRouter(deps: JobDeps & { jwtSecret: string }): Router {
     res.json(await listScoredJobs(deps, req.auth!.sub));
   });
 
-  router.post('/jobs', ...employer, async (req, res) => {
+  router.post('/jobs', ...employer, jsonBody, async (req, res) => {
     res.status(201).json(await createJob(deps, req.auth!.sub, req.body));
   });
 
@@ -29,7 +30,10 @@ export function jobsRouter(deps: JobDeps & { jwtSecret: string }): Router {
   });
 
   router.put('/jobs/:id', ...employer, async (req, res) => {
-    res.json(await updateJob(deps, req.auth!.sub, parseId(req.params.id, 'Job'), req.body));
+    const jobId = parseId(req.params.id, 'Job');
+    const current = await loadOwnedJob(deps, req.auth!.sub, jobId);
+    await parseJsonBody(req, res);
+    res.json(await updateJob(deps, req.auth!.sub, jobId, req.body, current));
   });
 
   router.delete('/jobs/:id', ...employer, async (req, res) => {

@@ -148,6 +148,23 @@ export async function listApplicants(
 }
 
 /**
+ * Loads an application whose job the caller owns: missing → 404, another employer's job → 403.
+ */
+export async function loadEmployerOwnedApplication(
+  deps: ApplicationDeps,
+  employerId: string,
+  applicationId: string,
+) {
+  const app = await deps.prisma.application.findUnique({
+    where: { id: applicationId },
+    include: { job: { select: { employerId: true } } },
+  });
+  if (!app) throw notFound('Application not found');
+  if (app.job.employerId !== employerId) throw forbidden('You do not own this job');
+  return app;
+}
+
+/**
  * Only the employer who owns the application's job may change its status (404 missing, 403
  * otherwise). An existing booking is left in place whatever the new status is (FP-SCHED-2).
  */
@@ -156,13 +173,11 @@ export async function setStatus(
   employerId: string,
   applicationId: string,
   input: unknown,
+  opts?: { ownershipVerified?: boolean },
 ): Promise<Application> {
-  const app = await deps.prisma.application.findUnique({
-    where: { id: applicationId },
-    include: { job: { select: { employerId: true } } },
-  });
-  if (!app) throw notFound('Application not found');
-  if (app.job.employerId !== employerId) throw forbidden('You do not own this job');
+  if (!opts?.ownershipVerified) {
+    await loadEmployerOwnedApplication(deps, employerId, applicationId);
+  }
   const { status } = statusInputSchema.parse(input);
   const updated = await deps.prisma.application.update({ where: { id: applicationId }, data: { status } });
   return toApplication(updated);

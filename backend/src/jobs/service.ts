@@ -110,8 +110,14 @@ export async function getJob(deps: JobDeps, jobId: string): Promise<Job> {
   return toJob(job);
 }
 
-export async function updateJob(deps: JobDeps, employerId: string, jobId: string, input: unknown): Promise<Job> {
-  const current = await loadOwnedJob(deps, employerId, jobId);
+export async function updateJob(
+  deps: JobDeps,
+  employerId: string,
+  jobId: string,
+  input: unknown,
+  preloaded?: Awaited<ReturnType<typeof loadOwnedJob>>,
+): Promise<Job> {
+  const current = preloaded ?? (await loadOwnedJob(deps, employerId, jobId));
   const parsed = jobInputSchema.safeParse(input);
   if (!parsed.success) {
     if (!hasOversizedSubmittedSkill(parsed.error, 'required_skills')) throw parsed.error;

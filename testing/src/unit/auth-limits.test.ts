@@ -22,6 +22,16 @@ it('shares the live auth rate limit between login and registration without affec
   expect(next.statusCode).toBe(429);
   expect(next.headers['retry-after']).toBeDefined();
   expect(next.json()).toMatchObject({ error: { code: 'AUTH_RATE_LIMITED' } });
+
+  const malformedWhileLimited = await inject(app, {
+    method: 'POST',
+    url: '/api/auth/login',
+    headers: { 'content-type': 'application/json' },
+    payload: '{',
+  });
+  expect(malformedWhileLimited.statusCode).toBe(429);
+  expect(malformedWhileLimited.json()).toMatchObject({ error: { code: 'AUTH_RATE_LIMITED' } });
+
   expect((await inject(app, { method: 'GET', url: '/api/health' })).statusCode).toBe(200);
 });
 
@@ -48,6 +58,15 @@ it('rejects excess concurrent auth work and releases capacity after the request 
     expect(concurrent.statusCode).toBe(503);
     expect(concurrent.headers['retry-after']).toBe('1');
     expect(concurrent.json()).toMatchObject({ error: { code: 'AUTH_BUSY' } });
+
+    const malformedWhileBusy = await inject(app, {
+      method: 'POST',
+      url: '/api/auth/register',
+      headers: { 'content-type': 'application/json' },
+      payload: '{',
+    });
+    expect(malformedWhileBusy.statusCode).toBe(503);
+    expect(malformedWhileBusy.json()).toMatchObject({ error: { code: 'AUTH_BUSY' } });
   } finally {
     complete();
     const response = await pending;

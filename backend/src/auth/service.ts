@@ -3,7 +3,13 @@ import type { PrismaClient } from '../generated/prisma/client.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { conflict, unauthorized } from '../lib/errors.js';
 import { persistedText } from '../lib/validation.js';
-import { DUMMY_HASH, hashPassword, isBcryptCompatiblePassword, verifyPassword } from './password.js';
+import {
+  DUMMY_HASH,
+  hashPassword,
+  isAllowedRegistrationPassword,
+  isBcryptCompatiblePassword,
+  verifyPassword,
+} from './password.js';
 import { signToken, type VerifiedTokenClaims } from './jwt.js';
 
 /** The `AuthUser` shape returned by the auth endpoints and GET /api/me. Never includes password_hash. */
@@ -34,7 +40,11 @@ export const registerSchema = z.object({
   password: z
     .string()
     .refine((password) => Buffer.byteLength(password, 'utf8') >= 8, 'must be at least 8 bytes')
-    .refine(isBcryptCompatiblePassword, 'must be at most 72 bytes and contain no NUL characters'),
+    .refine(isBcryptCompatiblePassword, 'must be at most 72 bytes and contain no NUL characters')
+    .refine(
+      isAllowedRegistrationPassword,
+      'must not contain line breaks, control characters, or unpaired Unicode surrogates',
+    ),
   display_name: persistedText.trim().min(1, 'must not be empty').max(100),
   role: z.enum(['Candidate', 'Employer']),
 });

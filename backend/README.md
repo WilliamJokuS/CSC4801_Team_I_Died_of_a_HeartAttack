@@ -26,6 +26,7 @@ For a local PostgreSQL installation, install the `postgresql-contrib` package if
 | `src/server.ts` | Entry point: reads config, starts the listener |
 | `src/auth/` | Password hashing, JWT sign/verify, register/login/me service |
 | `src/middleware/auth.ts` | `requireAuth(secret, prisma)` → 401, `requireRole(...roles)` → 403 |
+| `src/middleware/jsonBody.ts` | Route-scoped 100 kB JSON parser (`jsonBody` / `parseJsonBody`), run after auth, role, rate-limit, and ownership/existence checks |
 | `src/lib/errors.ts` | `HttpError` + helpers; renders the `{ error: { code, message } }` envelope |
 | `src/profiles/service.ts` | Candidate and company profiles (always the caller's own, via `/me`) |
 | `src/jobs/service.ts` | Job create/list/get/update/delete, ownership checks, soft delete |
@@ -39,14 +40,14 @@ For a local PostgreSQL installation, install the `postgresql-contrib` package if
 
 ## Auth design
 
-- Passwords: bcrypt, cost 12, random salt per hash. Passwords over 72 bytes are rejected rather than silently truncated.
+- Passwords: bcrypt, cost 12, random salt per hash. Registration requires 8–72 UTF-8 bytes and rejects line breaks, control characters (C0/C1/DEL, including NUL), Unicode line/paragraph separators (U+2028/U+2029), and unpaired UTF-16 surrogates so every accepted credential can be replayed through a standard HTML `<input type="password">` without truncation or sanitization.
 - Emails are trimmed and lowercased before storage/lookup; uniqueness is enforced by the `users.email` UNIQUE constraint (`409 EMAIL_TAKEN`).
 - Tokens: HS256 JWT with the user ID in `sub`, account role in `role`, and a unique session ID in `jti`. `JWT_EXPIRES_IN` defaults to `24h` and must yield a lifetime of at least one second. The server validates it at startup. No refresh tokens.
 - `POST /api/auth/logout` persists revocation of the current session until its token expires, then returns `204`; revoked sessions cannot authenticate. The client discards the token.
 - Login returns the same `401 INVALID_CREDENTIALS` for an unknown email and a wrong password, and runs a bcrypt compare in both cases, so neither the response nor its timing reveals which emails are registered.
 - The running server allows 20 login or registration requests per minute per client address and four in-flight auth requests per server process. Excess requests return `429 AUTH_RATE_LIMITED` or `503 AUTH_BUSY` with `Retry-After`. If a reverse proxy forwards client addresses, set `AUTH_TRUSTED_PROXIES` to a comma-separated list of trusted proxy addresses or CIDRs.
 - Registration creates the matching `candidate_profiles` / `company_profiles` row in the same insert. An employer's `company_name` starts as their `display_name`.
-- Protected routes: `router.get(path, requireAuth(secret, prisma), requireRole('Employer'), handler)`. Ownership checks (403 vs 404) belong in each service.
+- Protected routes: `router.get(path, requireAuth(secret, prisma), requireRole('Employer'), handler)`. Ownership checks (404 before 403) and route-scoped JSON parsing run so authentication, role, and resource existence/ownership checks execute before parsing any JSON request body; body-less routes ignore request bodies.
 
 ### `AuthUser`
 
@@ -101,7 +102,7 @@ Use the contract to write the expected API result and database state before chan
 | FP-AUTH-3. Log in, delete the account in the test database, then reuse the token for a profile update. | The profile write reached Prisma and returned a server error. | `401 UNAUTHORIZED`. The write is rejected before reaching the profile service. |
 | FP-CAN-1 / FP-EMP-2. Submit a whitespace-padded 50-character skill or submit more than 50 skills including case-insensitive duplicates. | Normalization could bring the input within both limits. | Validation applies both limits before normalization. The API stores normalized skills for valid submissions. |
 
-The concurrency checks above used standalone reproduction scripts against PostgreSQL 18.6. The existing `BUG-BE` tests cover duplicate slot creation, stale tokens, and skill normalization with a fake database. Use real PostgreSQL to verify lock waits, transaction rollback, and the exclusion constraint.
+The concurrency checks above used standalone reproduction scripts against PostgreSQL 18.6. The regression suite in `testing/src/regression/` (including the `Backend Regression Suite` in `testing/src/regression/open-bugs.test.tsx`) covers duplicate slot creation, stale tokens, skill normalization, and subsequent backend audit fixes with a fake database. Use real PostgreSQL to verify lock waits, transaction rollback, and the exclusion constraint.
 
 ### Rerun the automated checks
 
@@ -111,7 +112,7 @@ From the repository root, after installing the backend and testing dependencies:
 npm --prefix backend run typecheck
 cd testing
 node node_modules/vitest/vitest.mjs run --configLoader runner src/unit src/frontend
-node node_modules/vitest/vitest.mjs run --configLoader runner src/regression -t BUG-BE
+node node_modules/vitest/vitest.mjs run --configLoader runner src/regression
 ```
 
 For live checks, use a disposable `recruiting_test` database. With the development Compose database running, run the following from `backend/`. The seed command resets the selected database.
