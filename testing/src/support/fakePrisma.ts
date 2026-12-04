@@ -272,7 +272,8 @@ export class FakePrisma {
     if (/^SELECT 1$/.test(text)) return [{ '?column?': 1 }];
     const id = values[0] as string;
     if (text.includes('FROM availability_slots') && text.includes('employer_id, is_booked')) {
-      const s = this.t.slots.find((x) => x.id === id);
+      const employerId = text.includes('AND employer_id =') ? (values[1] as string) : undefined;
+      const s = this.t.slots.find((x) => x.id === id && (employerId === undefined || x.employerId === employerId));
       return s ? [{ employer_id: s.employerId, is_booked: s.isBooked }] : [];
     }
     if (text.includes('FROM availability_slots')) return this.t.slots.some((x) => x.id === id) ? [{ id }] : [];
